@@ -145,7 +145,7 @@ bool PrepareXr() {
     const char* extensions[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     XrInstanceCreateInfo create{XR_TYPE_INSTANCE_CREATE_INFO};
     strcpy_s(create.applicationInfo.applicationName, "DiRT1VR");
-    strcpy_s(create.applicationInfo.engineName, "EGO");
+    strcpy_s(create.applicationInfo.engineName, "Neon");
     create.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
     create.enabledExtensionCount = 1;
     create.enabledExtensionNames = extensions;

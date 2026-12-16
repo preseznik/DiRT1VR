@@ -25,7 +25,12 @@ inline constexpr KnownBuild kKnownBuilds[Count] = {
 };
 
 // Game data that later modules read. Zero: not known yet for the build (what reads it stays off).
-// The EGO 1.0 scene-render call, the camera record and the race state are still to be found.
+// Not filled yet. Static analysis (not runtime-confirmed) points to, for Retail121:
+//   View::RenderWithCamera(camera, context, node) at 0x44A290, called from View::Draw 0x44AEB0
+//   (main view vtable 0xAAA418): the per-eye hook candidate.
+//   Camera node (vtable 0xB11950): world 4x4 +0x80, fov +0xE4, near/far +0xE8/+0xEC, aspect +0xF0,
+//   projection +0x110, view +0x150, view-projection +0x190. Main camera = [CameraPlugin + 0x54].
+// The engine is Codemasters' Neon (DiRT 1), not EGO; none of the DiRT 2/3 or GRID addresses apply.
 struct Globals {
     uintptr_t sceneRender; // the call that draws the 3D scene once (per-eye stereo is built on it)
     uintptr_t camera;      // the active camera record

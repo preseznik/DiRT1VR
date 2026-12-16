@@ -59,6 +59,7 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
 
 1. Proxy loads, the hash gate logs "supported", the game runs on the desktop.
 2. Virtual screen in the headset (menus and driving).
-3. Find EGO 1.0's scene-render call and camera record in `DiRT.exe` (not packed, fixed base
-   0x400000), fill `build::Globals`, and render the scene once per eye with head tracking.
+3. Confirm at runtime the scene-render call and camera found by static analysis of `DiRT.exe`
+   (Neon engine; candidates View::RenderWithCamera 0x44A290 and the camera node layout noted in
+   `src/game_build.h`), fill `build::Globals`, and render the scene once per eye with head tracking.
 4. HUD on its own layer, seat adjustment, installer and packaging.
