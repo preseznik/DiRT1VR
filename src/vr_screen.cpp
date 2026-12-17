@@ -935,7 +935,8 @@ bool ShortcutHeld(unsigned key, unsigned mods);
 // the flat screen.
 void PollVrKey() {
     const bool held = ShortcutHeld(GetConfig().vrKey, GetConfig().vrMods);
-    if(held && !s.vrKeyHeld) {
+    if(held && !s.vrKeyHeld && stereo::Unavailable()) Log("VR: VR key: no 3D in this session (%s)", stereo::Unavailable());
+    else if(held && !s.vrKeyHeld) {
         s.flatOnly = !s.flatOnly;
         Log("VR: %s (VR key)", s.flatOnly ? "the race on the flat screen" : "the race in 3D again");
     }

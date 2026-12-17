@@ -80,7 +80,7 @@ internal static class GameSession
         Directory.CreateDirectory(logFolder);
         using var log = new StreamWriter(Path.Combine(logFolder, "launcher.log")) { AutoFlush = true };
         void Note(string text) => log.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}");
-        Note($"DiRT 1 VR {typeof(GameSession).Assembly.GetName().Version}, session for {game}, {(request.Vr ? "VR" : "desktop")}");
+        Note($"DiRT 1 VR {Updates.CurrentVersion}, session for {game}, {(request.Vr ? "VR" : "desktop")}");
         if (pruned.Count > 0) Note($"Removed {pruned.Count} old session log folder(s) and crash dumps: {string.Join(", ", pruned)}");
 
         if (Recover(game, out var leftovers))
@@ -183,13 +183,15 @@ internal static class GameSession
                 start.Environment["DIRT1VR_STEADY_COCKPIT"] = request.SteadyCockpit ? "1" : "0";
                 start.Environment["DIRT1VR_FPS"] = request.FpsDisplay ? "1" : "0";
                 start.Environment["DIRT1VR_LEVEL_HORIZON"] = request.LevelHorizon ? "1" : "0";
-                if (request.Diagnostics) start.Environment["DIRT1VR_PROBE"] = "1";
                 foreach (var (name, value) in request.Renderer) start.Environment[name] = value;
                 start.Environment["DIRT1VR_MIRROR"] = Math.Clamp(request.Mirror, 0, 2).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 // distance, width, drop (how far below eye level: the launcher's height, negated)
                 start.Environment["DIRT1VR_HUD_CM"] = string.Create(CultureInfo.InvariantCulture, $"{request.HudDistanceCm},{request.HudWidthCm},{-request.HudHeightCm}");
                 OpenXrRuntimes.Apply(start, request.Runtime);
             }
+            // The probe lists the scene-render calls, but it hooks the functions the eye passes use: on the
+            // monitor only, so Diagnostic logging never takes the 3D away from a VR session.
+            if (request.Diagnostics && !request.Vr) start.Environment["DIRT1VR_PROBE"] = "1";
             status.Report("DiRT is running. Quit the game as usual to finish.");
             using var process = Process.Start(start) ?? throw new IOException("DiRT did not start.");
             Note($"Started DiRT.exe, process {process.Id}.");

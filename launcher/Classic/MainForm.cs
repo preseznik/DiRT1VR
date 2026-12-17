@@ -246,7 +246,7 @@ internal sealed class MainForm : Form
 
         // Logs
         var logs = Table();
-        Span(logs, diagnostics, "Off by default. On, the renderer log also lists the game's scene-render calls and cameras.");
+        Span(logs, diagnostics, "Off by default. On, a session on the monitor also logs the game's scene-render calls and cameras (VR sessions are not affected).");
         Span(logs, new Label { Text = LauncherState.LogsNote, AutoSize = true });
         Span(logs, openLogs);
         Tip(openLogs, "Opens the newest session's log folder (launcher.log and proxy.log).");

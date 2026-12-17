@@ -729,6 +729,9 @@ template <class T> bool HookSite(const build::Site* site, const char* name, void
 
 double EyePassMs() noexcept { return lastEyePassMs; }
 
+const char* unavailable = "the renderer has not set up 3D";
+const char* Unavailable() noexcept { return realDraw ? nullptr : unavailable; }
+
 bool EyeFrustum(float& sx, float& sy, float& ox, float& oy) noexcept {
     if(eye < 0 || eye > 1 || inShadows || GetCurrentThreadId() != drawThread) return false;
     const vr::Eye& e = eyes[eye];
@@ -749,10 +752,12 @@ void Install() noexcept {
     if(!config.vr || !GetHost().supported) return;
     if(!config.stereo) {
         Log("stereo: off (DIRT1VR_STEREO=0); VR uses the virtual screen");
+        unavailable = "DIRT1VR_STEREO=0";
         return;
     }
     if(config.probe) {
         Log("stereo: off while the probe runs (it hooks the same functions); VR uses the virtual screen");
+        unavailable = "the probe (DIRT1VR_PROBE) runs";
         return;
     }
     // The camera hooks first: View::Draw is only hooked when they are in place.
@@ -762,7 +767,10 @@ void Install() noexcept {
        !HookSite(ForBuild(kRenderPlugin), "PluginManager::Render", reinterpret_cast<void*>(&HookRenderPlugin), &realRenderPlugin) ||
        !HookSite(ForBuild(kWait), "WaitOnSyncObjects", reinterpret_cast<void*>(&HookWait), &realWait) ||
        !HookSite(ForBuild(kDraw), "View::Draw", reinterpret_cast<void*>(&HookDraw), &realDraw))
+    {
         Log("stereo: not available; VR uses the virtual screen");
+        unavailable = "its hooks could not be placed";
+    }
     else if(!HookSite(ForBuild(kSelectLods), "CarManager::SelectLods", reinterpret_cast<void*>(&HookSelectLods), &realSelectLods))
         realSelectLods = nullptr;
     if(!realDraw) return;

@@ -14,6 +14,8 @@ void BeforePresent(IDirect3DDevice9* device) noexcept;
 void PlayerCar(char (&id)[16]) noexcept;
 // The last frame's two eye passes on the render thread, in milliseconds (0 outside the cockpit view).
 double EyePassMs() noexcept;
+// Why this session has no 3D (null when the eye passes are in place): for the VR key's log line.
+const char* Unavailable() noexcept;
 // In an eye pass, on its thread: the eye's field of view as half-widths and centre offsets of its
 // tangents (sx = (r - l) / 2, ox = (r + l) / 2; y alike). False outside the eye passes.
 bool EyeFrustum(float& sx, float& sy, float& ox, float& oy) noexcept;

@@ -5,6 +5,7 @@
 #include <iterator>
 #include <algorithm>
 #include <cstdio>
+#include <intrin.h>
 #ifdef DIRT1VR_TEST_HOOKS
 
 // Test builds only, DIRT1VR_FE_WATCH=1: the frontend's named data (Rally World's choices and
@@ -113,12 +114,50 @@ __declspec(naked) void HookSet() {
     }
 }
 
+// The frontend's message queue: MessageQueue::Post 0x453140 thiscall(queue, message) ret 4. A
+// message: vtable at +0, the sending node's path (char*) at +4, a char[32] (a link id) at +8.
+// State::RequestLink 0x468AA0 thiscall(state, const char* link) ret 4 posts the link message of a
+// state (its id: char[32] at +8). Logged to learn the flow of Rally World's single race.
+constexpr build::Site kPost = {0x453140, "53 55 56 8b 74 24 10 8b 06 8b 50 04 8b d9 57 8b"};
+constexpr build::Site kRequestLink = {0x468AA0, "83 ec 30 56 57 8b 7c 24 3c 85 ff 8b f1 74 43 68"};
+using PostFn = void(__fastcall*)(void* queue, void* edx, const BYTE* message);
+using RequestLinkFn = void(__fastcall*)(BYTE* state, void* edx, const char* link);
+PostFn realPost{};
+RequestLinkFn realRequestLink{};
+const char* Text(const void* p, size_t max) {
+    return p && !IsBadReadPtr(p, max) && !IsBadStringPtrA(static_cast<const char*>(p), max) ? static_cast<const char*>(p) : "?";
+}
+void __fastcall HookPost(void* queue, void* edx, const BYTE* message) {
+    if(message && !IsBadReadPtr(message, 0x28)) {
+        char link[33]{};
+        memcpy(link, message + 8, 32);
+        for(char& c : link) if(c && (c < 32 || c > 126)) return realPost(queue, edx, message); // not a link message
+        const char* from = Text(*reinterpret_cast<const char* const*>(message + 4), 200);
+        static const char* const kQuiet[] = {"disable", "enable", "invisible", "visible", "fade_on", "fade_off", "circle_rotate", "circle_rotate_stop"};
+        if(!link[0] || from[0] == 'O' || std::any_of(std::begin(kQuiet), std::end(kQuiet), [&](const char* q) { return !strcmp(link, q); }))
+            return realPost(queue, edx, message);
+        Log("flow: post %08x from \"%s\" \"%s\" (caller %08x)", unsigned(*reinterpret_cast<const uintptr_t*>(message)),
+            from, link, unsigned(uintptr_t(_ReturnAddress())));
+    }
+    realPost(queue, edx, message);
+}
+void __fastcall HookRequestLink(BYTE* state, void* edx, const char* link) {
+    if(link && !IsBadStringPtrA(link, 32) && link[0] && strcmp(link, "disable"))
+    Log("flow: state %08x \"%.32s\" (vtable %08x) requests link \"%s\" (caller %08x)", unsigned(uintptr_t(state)),
+        state && !IsBadReadPtr(state, 0x28) ? reinterpret_cast<const char*>(state + 8) : "?", state ? unsigned(*reinterpret_cast<uintptr_t*>(state)) : 0,
+        Text(link, 32), unsigned(uintptr_t(_ReturnAddress())));
+    realRequestLink(state, edx, link);
+}
+
 } // namespace
 
 void Install() noexcept {
     wchar_t value[4]{};
-    if(!GetEnvironmentVariableW(L"DIRT1VR_FE_WATCH", value, 4) || value[0] != L'1') return;
-    MH_STATUS status = build::Matches(kRegister) ? MH_CreateHook(reinterpret_cast<void*>(kRegister.at), reinterpret_cast<void*>(&HookRegister),
+    if(!GetEnvironmentVariableW(L"DIRT1VR_FE_WATCH", value, 4) || (value[0] != L'1' && value[0] != L'2')) return;
+    MH_STATUS status = MH_OK;
+    // 2: only the flow's messages (the direct start keeps its own Register and Set hooks)
+    if(value[0] == L'1') {
+    status = build::Matches(kRegister) ? MH_CreateHook(reinterpret_cast<void*>(kRegister.at), reinterpret_cast<void*>(&HookRegister),
                                                                  reinterpret_cast<void**>(&realRegister))
                                                  : MH_ERROR_UNSUPPORTED_FUNCTION;
     if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kRegister.at));
@@ -126,6 +165,16 @@ void Install() noexcept {
     status = build::Matches(kSet) ? MH_CreateHook(reinterpret_cast<void*>(kSet.at), reinterpret_cast<void*>(&HookSet), &realSet) : MH_ERROR_UNSUPPORTED_FUNCTION;
     if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kSet.at));
     Log("fe data watch: IntDatum::Set hook at %08x: %s", unsigned(kSet.at), MH_StatusToString(status));
+    }
+    status = build::Matches(kPost) ? MH_CreateHook(reinterpret_cast<void*>(kPost.at), reinterpret_cast<void*>(&HookPost), reinterpret_cast<void**>(&realPost))
+                                   : MH_ERROR_UNSUPPORTED_FUNCTION;
+    if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kPost.at));
+    Log("fe data watch: MessageQueue::Post hook at %08x: %s", unsigned(kPost.at), MH_StatusToString(status));
+    status = build::Matches(kRequestLink) ? MH_CreateHook(reinterpret_cast<void*>(kRequestLink.at), reinterpret_cast<void*>(&HookRequestLink),
+                                                          reinterpret_cast<void**>(&realRequestLink))
+                                          : MH_ERROR_UNSUPPORTED_FUNCTION;
+    if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kRequestLink.at));
+    Log("fe data watch: State::RequestLink hook at %08x: %s", unsigned(kRequestLink.at), MH_StatusToString(status));
 }
 
 // Called once a frame (Present): DIRT1VR_FE_SET="sr_track=1,sr_car=2" keeps those values set,

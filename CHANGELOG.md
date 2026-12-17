@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Fixed: with Diagnostic logging on (Setup), VR races stayed on the virtual screen and the VR key
+  (F9) did nothing. Diagnostic logging turned on a renderer probe that switches the 3D off; it now
+  only applies to sessions on the monitor, and the VR key logs why when a session has no 3D.
+
 ## 0.1.9
 
 - Direct start reads the events your save has unlocked straight from DiRT's save and game database:
