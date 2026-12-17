@@ -54,6 +54,7 @@ internal sealed class LauncherSettings
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
         environment["DIRT1VR_SCREEN_CM"] = string.Create(invariant, $"{ScreenDistanceCm},{ScreenWidthCm},{ScreenHeightCm},{ScreenCurvePercent}");
         environment["DIRT1VR_SCREEN_FOLLOW"] = ScreenFollow ? "1" : "0";
+        environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "head-cam" ? "head-cam" : "dashboard";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
         foreach (var (name, value) in VrApiLayers.Environment(DisabledLayers)) environment[name] = value;
@@ -62,6 +63,7 @@ internal sealed class LauncherSettings
         return environment;
     }
     public bool LargeAddressAware { get; set; } = true;
+    public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
     public string Runtime { get; set; } = OpenXrRuntimes.Default;
     public string? OtherRuntimeManifest { get; set; }
     public int WindowWidth { get; set; }
@@ -104,6 +106,7 @@ internal sealed class LauncherSettings
         RecenterDevice = defaults.RecenterDevice;
         RecenterButton = defaults.RecenterButton;
         LargeAddressAware = defaults.LargeAddressAware;
+        SkipIntro = defaults.SkipIntro;
     }
 
     private static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "settings.json");

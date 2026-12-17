@@ -5,6 +5,9 @@
 - When DiRT crashes, its log gets the crash (where, the registers, the game's call stack) and the
   session's log folder a crash report (DiRT-<process>.dmp, a few tens of MB; the newest 3 are
   kept). The launcher says where it is when the game closes.
+- Skip the intro movie (launcher, on by default): DiRT starts at its title screen, in VR and on
+  the monitor; no game file is changed. DiRT keeps rendering in VR when its window loses focus
+  (checked by the end-to-end test's new -FocusLoss step).
 - tools\publish-release.ps1 makes the GitHub release from a verified package (a dry run unless
   -Publish; -Experimental makes a pre-release).
 - Races start in the dashboard view by default (launcher: VR view → Cockpit view; Helmet is still

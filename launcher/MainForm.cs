@@ -18,6 +18,7 @@ internal sealed class MainForm : Form
     private readonly ValueSlider hudDistance = new(30, 1000, 10, "cm");
     private readonly ValueSlider hudWidth = new(10, 1000, 10, "cm");
     private readonly ValueSlider hudHeight = new(-100, 100, 1, "cm");
+    private readonly CheckBox skipIntro = new() { Text = "Skip the intro movie", AutoSize = true };
     private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
     private readonly CheckBox steadyCockpit = new() { Text = "Steady cockpit camera (no head bob, lean or shake from the game)", AutoSize = true };
     private readonly CheckBox cockpitStart = new() { Text = "Start races in the cockpit", AutoSize = true };
@@ -118,6 +119,7 @@ internal sealed class MainForm : Form
         Row(view, "Cockpit view", startView, "Dashboard: the driver's seat without the helmet. Helmet: with the driver's arms, but on headsets with a wide outer view (Quest) the left eye can miss the steering wheel.");
         Span(view, steadyCockpit, "In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you.");
         Span(view, stereoOutside, "Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you.");
+        Span(view, skipIntro, "The game starts at its title screen. No game file is changed; the credits still play.");
         Span(view, largeAddressAware, "4 GB of address space for DiRT in VR instead of 2 GB. DiRT.exe is put back after play.");
         Span(view, fpsDisplay, "Frame rate and frame times in the headset from the start. Ctrl+F switches it in the game.");
 
@@ -342,6 +344,7 @@ internal sealed class MainForm : Form
         cockpitStart.Checked = settings.CockpitStart;
         startView.SelectedIndex = settings.StartView == "head-cam" ? 1 : 0;
         largeAddressAware.Checked = settings.LargeAddressAware;
+        skipIntro.Checked = settings.SkipIntro;
         steadyCockpit.Checked = settings.SteadyCockpit;
         diagnostics.Checked = settings.Diagnostics;
         recenterKey.Value = new Shortcut(settings.RecenterKey, settings.RecenterMods);
@@ -435,6 +438,7 @@ internal sealed class MainForm : Form
         settings.CockpitStart = cockpitStart.Checked;
         settings.StartView = startView.SelectedIndex == 1 ? "head-cam" : "dashboard";
         settings.LargeAddressAware = largeAddressAware.Checked;
+        settings.SkipIntro = skipIntro.Checked;
         settings.SteadyCockpit = steadyCockpit.Checked;
         settings.Diagnostics = diagnostics.Checked;
         (settings.RecenterKey, settings.RecenterMods) = (recenterKey.Value.Key, recenterKey.Value.Mods);

@@ -117,6 +117,7 @@ internal static class GameSession
             var start = new ProcessStartInfo(GameInstall.ExePath(game)) { WorkingDirectory = game, UseShellExecute = false };
             start.Environment["DIRT1VR_ACTIVE"] = "1";
             start.Environment["DIRT1VR_LOG_DIR"] = logFolder;
+            if (request.Renderer.TryGetValue("DIRT1VR_SKIP_INTRO", out var skipIntro)) start.Environment["DIRT1VR_SKIP_INTRO"] = skipIntro; // on the monitor too
             if (request.Vr)
             {
                 start.Environment["DIRT1VR_VR"] = "1";
