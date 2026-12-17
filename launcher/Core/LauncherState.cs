@@ -107,7 +107,7 @@ internal static partial class LauncherState
     }
 
     // Direct start: what it does, and where the lists stand.
-    public const string DirectStartHelp = "Launch goes straight from DiRT's title screen into the race you pick here: the mod presses the menu keys for you (about a minute). In VR and on the monitor.";
+    public const string DirectStartHelp = "Launch goes straight from DiRT's start into the race you pick here: the mod sets it up inside DiRT, with no menus and no key presses (about 20 seconds). In VR and on the monitor.";
 
     // A save in one line: "Player One · 0% complete · 6 of 76 unlocks".
     public static string SaveLine(SaveSummary save) =>

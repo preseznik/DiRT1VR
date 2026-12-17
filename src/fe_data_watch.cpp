@@ -149,6 +149,36 @@ void __fastcall HookRequestLink(BYTE* state, void* edx, const char* link) {
     realRequestLink(state, edx, link);
 }
 
+// State::Process 0x468B70 thiscall(state): each active state, each frame; its phase at +0x70.
+// Logs a state's phase when it changes (widgets left out), to see which screens are on.
+constexpr build::Site kProcess = {0x468B70, "83 ec 2c 56 8d 44 24 10 68 87 d5 ad 00 50 8b f1"};
+using ProcessFn = void(__fastcall*)(BYTE* state, void* edx);
+ProcessFn realProcess{};
+struct Seen { BYTE* state; int phase; };
+Seen seen[512];
+unsigned seenCount = 0, processLogs = 0;
+void __fastcall HookProcess(BYTE* state, void* edx) {
+    __try {
+        const char* id = reinterpret_cast<const char*>(state + 8);
+        const int phase = *reinterpret_cast<const int*>(state + 0x70);
+        static const char* const kWidgets[] = {"item_", "button", "list_", "pane_", "title", "image", "text", "help", "icon", "arrow", "bar"};
+        bool widget = false;
+        for(const char* w : kWidgets) widget |= !strncmp(id, w, strlen(w));
+        if(!widget && processLogs < 600) {
+            unsigned i = 0;
+            while(i < seenCount && seen[i].state != state) ++i;
+            if(i == seenCount && seenCount < 512) seen[seenCount++] = {state, -1};
+            if(i < 512 && seen[i].phase != phase) {
+                seen[i].phase = phase;
+                ++processLogs;
+                Log("flow: state %08x \"%.32s\" (vtable %08x) phase %d", unsigned(uintptr_t(state)), id, unsigned(*reinterpret_cast<uintptr_t*>(state)), phase);
+            }
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+    }
+    realProcess(state, edx);
+}
+
 } // namespace
 
 void Install() noexcept {
@@ -175,6 +205,11 @@ void Install() noexcept {
                                           : MH_ERROR_UNSUPPORTED_FUNCTION;
     if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kRequestLink.at));
     Log("fe data watch: State::RequestLink hook at %08x: %s", unsigned(kRequestLink.at), MH_StatusToString(status));
+    status = build::Matches(kProcess) ? MH_CreateHook(reinterpret_cast<void*>(kProcess.at), reinterpret_cast<void*>(&HookProcess),
+                                                      reinterpret_cast<void**>(&realProcess))
+                                      : MH_ERROR_UNSUPPORTED_FUNCTION;
+    if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kProcess.at));
+    Log("fe data watch: State::Process hook at %08x: %s", unsigned(kProcess.at), MH_StatusToString(status));
 }
 
 // Called once a frame (Present): DIRT1VR_FE_SET="sr_track=1,sr_car=2" keeps those values set,

@@ -72,7 +72,7 @@ internal sealed class LauncherSettings
     }
     public bool LargeAddressAware { get; set; } = true;
     public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
-    // Direct start: the mod walks DiRT's menus into this Rally World single race (discipline|country|track|class|car).
+    // Direct start: the mod sets this Rally World single race up in DiRT and starts it (discipline|country|track|class|car).
     public bool DirectStart { get; set; }
     public string DirectStartEvent { get; set; } = "";
     public int DirectStartLaps { get; set; } = 3;

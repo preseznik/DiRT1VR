@@ -1,6 +1,7 @@
 #include "common.h"
 #include "game_build.h"
 #include "input_filter.h"
+#include "race_start.h"
 #include "stereo.h"
 #include <MinHook.h>
 #include <algorithm>
@@ -11,9 +12,9 @@
 #include <string>
 #include <vector>
 
-// Direct stage start: from the title screen straight into a Rally World single race the launcher
-// chose, by walking DiRT's own menus with key presses, the way a player would. DiRT 1 has no
-// command line or config start (DiRT 2's "-demo <config.xml>" does not exist here).
+// The Rally World scan (the launcher's fallback when DiRT's save cannot be read): walks DiRT's own
+// menus with key presses and writes what Rally World offers. The direct start no longer walks the
+// menus (race_start.cpp sets the race up in DiRT's data); its key walk below is not used.
 //
 //   DIRT1VR_DIRECT_START="discipline|country|track|carclass|car|laps": the lists' database names
 //   (cmr6db_..., as the scan writes them) and 1-5 laps.
@@ -59,8 +60,6 @@ std::atomic<uintptr_t> widgets[kListCount]{};
 std::atomic<unsigned> lapsSets{0}; // sr_laps set calls: Rally World's pane opening sets it
 
 std::atomic<bool> walking{false}; // the menus are being walked: DiRT keeps running without the focus
-std::string target[kListCount - 1]; // names; laps as a number
-int targetLaps = 3;
 std::wstring scanFile;
 
 int Value(BYTE* datum) {
@@ -328,46 +327,6 @@ void Fail(const char* why) {
     LogFlush();
 }
 
-DWORD WINAPI Start(void*) {
-    if(!ToRallyWorld()) { Fail("the menus did not reach Rally World"); return 0; }
-    for(int list = kDiscipline; list <= kCar; ++list) {
-        FocusRow(list);
-        Sleep(300);
-        const int want = Find(List(list), target[list]);
-        if(want < 0 || !SetPosition(List(list), want)) {
-            Fail(kDatumNames[list]);
-            return 0;
-        }
-        Sleep(300);
-    }
-    FocusRow(kLaps);
-    if(!SetPosition(kLaps, targetLaps - 1)) Log("direct start: laps stay %d", Value(datums[kLaps]) + 1);
-    Log("direct start: %s, %s, %s, %s, %s, %d laps: going to the race", target[0].c_str(), target[1].c_str(), target[2].c_str(),
-        target[3].c_str(), target[4].c_str(), targetLaps);
-    for(int i = 0; i < 12 && !On(kLoadingRace); ++i) {
-        Press(kEnter, "Enter");
-        WaitFor([] { return On(kLoadingRace); }, 4000);
-    }
-    if(!On(kLoadingRace)) {
-        Fail("the race did not load");
-        return 0;
-    }
-    walking = false;
-    Log("direct start: the race is loading");
-    // Rallycross and other heat events stop on a service area first ("Press Enter to start
-    // the race"); loading_race is already set there. In VR the player's car shows the race is on;
-    // until it does, Enter (Race) again after each wait.
-    if(GetConfig().vr) {
-        for(int i = 0; i < 4; ++i) {
-            if(WaitFor([] { char id[16]; stereo::PlayerCar(id); return id[0] != 0; }, 30000)) break;
-            Log("direct start: no car yet (a service area?): Enter");
-            Press(kEnter, "Enter (Race)");
-        }
-    }
-    LogFlush();
-    return 0;
-}
-
 std::string Json(const std::string& s) {
     std::string out;
     for(char c : s) {
@@ -429,25 +388,6 @@ DWORD WINAPI Scan(void*) {
     return 0;
 }
 
-bool ParseTarget(const wchar_t* text) {
-    char narrow[600]{};
-    WideCharToMultiByte(CP_UTF8, 0, text, -1, narrow, sizeof narrow - 1, nullptr, nullptr);
-    std::string fields[kListCount - 1];
-    int n = 0;
-    for(const char* p = narrow; *p && n < kListCount - 1; ++n) {
-        const char* bar = strchr(p, '|');
-        fields[n] = bar ? std::string(p, bar) : std::string(p);
-        p = bar ? bar + 1 : p + strlen(p);
-    }
-    if(n < 6) return false;
-    for(int i = 0; i < 5; ++i) {
-        if(fields[i].empty() || fields[i].size() > 120) return false;
-        target[i] = fields[i];
-    }
-    targetLaps = atoi(fields[5].c_str());
-    return targetLaps >= 1 && targetLaps <= 5;
-}
-
 } // namespace
 
 bool Walking() noexcept { return walking; }
@@ -458,16 +398,14 @@ bool Requested() noexcept {
 }
 
 void Install() noexcept {
-    wchar_t text[600]{};
-    const bool start = GetEnvironmentVariableW(L"DIRT1VR_DIRECT_START", text, 600) && text[0];
-    wchar_t file[MAX_PATH]{};
-    const bool scan = !start && GetEnvironmentVariableW(L"DIRT1VR_DIRECT_SCAN", file, MAX_PATH) && file[0];
-    if(!start && !scan) return;
-    if(start && !ParseTarget(text)) {
-        Log("direct start: DIRT1VR_DIRECT_START is not \"discipline|country|track|carclass|car|laps\": off");
+    // The direct start itself sets the race up in DiRT's own data (race_start.cpp): no keys.
+    if(race_start::Requested()) {
+        race_start::Install();
         return;
     }
-    if(scan) scanFile = file;
+    wchar_t file[MAX_PATH]{};
+    if(!GetEnvironmentVariableW(L"DIRT1VR_DIRECT_SCAN", file, MAX_PATH) || !file[0]) return;
+    scanFile = file;
     const build::Site* reg = ForBuild(kRegister);
     const build::Site* set = ForBuild(kSet);
     if(!reg || !set || !build::Matches(*reg) || !build::Matches(*set)) {
@@ -485,8 +423,8 @@ void Install() noexcept {
     input::SetMenuFilters(&MenuState, &MenuData);
     walking = true;
     HookFocus();
-    if(HANDLE thread = CreateThread(nullptr, 0, scan ? &Scan : &Start, nullptr, 0, nullptr)) CloseHandle(thread);
-    Log(scan ? "direct start: scanning Rally World's lists" : "direct start: on");
+    if(HANDLE thread = CreateThread(nullptr, 0, &Scan, nullptr, 0, nullptr)) CloseHandle(thread);
+    Log("direct start: scanning Rally World's lists");
 }
 
 } // namespace dirt1vr::direct_start

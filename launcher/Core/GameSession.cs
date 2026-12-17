@@ -16,6 +16,15 @@ internal static class SessionRequests
         // With no save DiRT asks for a new profile on its title screen, which only the player can
         // answer: no direct start then.
         if (!File.Exists(Path.Combine(GameProfiles.LiveFolder(game), SaveSummary.UnlockRecord))) renderer.Remove("DIRT1VR_DIRECT_START");
+        // The renderer sets the race up by the database's ids: no ids (no database, a name it does
+        // not have), no direct start.
+        if (renderer.TryGetValue("DIRT1VR_DIRECT_START", out var choice))
+        {
+            string? ids = null;
+            try { ids = GameDatabase.Load(game).DirectStartIds(choice); } catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
+            if (ids is null) renderer.Remove("DIRT1VR_DIRECT_START");
+            else renderer["DIRT1VR_DIRECT_IDS"] = ids;
+        }
         if (scan is not null)
         {
             renderer.Remove("DIRT1VR_DIRECT_START");
@@ -170,7 +179,7 @@ internal static class GameSession
             var start = new ProcessStartInfo(GameInstall.ExePath(game)) { WorkingDirectory = game, UseShellExecute = false };
             start.Environment["DIRT1VR_ACTIVE"] = "1";
             start.Environment["DIRT1VR_LOG_DIR"] = logFolder;
-            foreach (var name in new[] { "DIRT1VR_SKIP_INTRO", "DIRT1VR_RUMBLE", "DIRT1VR_DIRECT_START", "DIRT1VR_DIRECT_SCAN" }) // on the monitor too
+            foreach (var name in new[] { "DIRT1VR_SKIP_INTRO", "DIRT1VR_RUMBLE", "DIRT1VR_DIRECT_START", "DIRT1VR_DIRECT_IDS", "DIRT1VR_DIRECT_SCAN" }) // on the monitor too
                 if (request.Renderer.TryGetValue(name, out var value)) start.Environment[name] = value;
             if (request.Vr)
             {

@@ -114,7 +114,7 @@
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartHelp}" Margin="0,0,0,6" />
                                     <CheckBox Content="Start straight into this Rally World race" IsChecked="{Binding DirectStart}" IsEnabled="{Binding CanTickDirectStart}"
-                                              ToolTip="The mod presses the menu keys for you: title screen, main menu, Rally World, the race below, into the race. Keep your hands off the keyboard until it loads (about a minute). VR and monitor." />
+                                              ToolTip="The mod sets the race below up inside DiRT and DiRT goes straight to it: no title screen, menus or key presses (about 20 seconds). VR and monitor." />
                                     <StackPanel Visibility="{Binding DirectStartAvailable, Converter={x:Static w:ShownWhen.Instance}}">
                                         <w:Field Label="Discipline" ToolTip="Rally World's disciplines your save has.">
                                             <ComboBox ItemsSource="{Binding Disciplines}" SelectedItem="{Binding Discipline}" AutomationProperties.Name="Discipline" />

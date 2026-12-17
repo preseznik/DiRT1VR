@@ -264,7 +264,7 @@ internal sealed class MainForm : Form
         // Direct start
         var directTable = Table();
         Span(directTable, dsHelp);
-        Span(directTable, directStart, "The mod presses the menu keys for you: title screen, main menu, Rally World, the race below, into the race. Keep your hands off the keyboard until it loads (about a minute). VR and monitor.");
+        Span(directTable, directStart, "The mod sets the race below up inside DiRT and DiRT goes straight to it: no title screen, menus or key presses (about 20 seconds). VR and monitor.");
         Row(directTable, "Discipline", dsDiscipline, "Rally World's disciplines your save has.");
         Row(directTable, "Country", dsCountry, "Where the event is.");
         Row(directTable, "Track", dsTrack, "The stage or circuit.");

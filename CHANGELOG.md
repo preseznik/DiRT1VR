@@ -5,6 +5,12 @@
 - Fixed: with Diagnostic logging on (Setup), VR races stayed on the virtual screen and the VR key
   (F9) did nothing. Diagnostic logging turned on a renderer probe that switches the 3D off; it now
   only applies to sessions on the monitor, and the VR key logs why when a session has no 3D.
+- Direct start no longer presses keys through DiRT's menus. The mod sets the race up in DiRT itself,
+  the way Rally World's single race screen does (discipline, track, car, laps), and DiRT goes from
+  its start straight to the race: no title screen, main menu, Rally World or service area, about
+  20 seconds from launch to the car. DiRT reads its menu flow from a changed copy in the session's
+  log folder; no game file is changed. When something does not match (another DiRT.exe, a choice
+  that is not in DiRT's single race), DiRT starts at its menus as usual and the log says why.
 
 ## 0.1.9
 

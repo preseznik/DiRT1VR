@@ -171,4 +171,26 @@ internal sealed class GameDatabase
         }
         return result;
     }
+
+    // The database ids of a direct start's choice (discipline|country|track|class|car names) as the
+    // renderer takes them: "discipline|track[,track]|vehicle" (the car in its first livery);
+    // null when a name is not in the database.
+    public string? DirectStartIds(string choice)
+    {
+        static string F(Dictionary<string, string> row, string name) => row.TryGetValue(name, out var v) ? v : "";
+        var parts = choice.Split('|');
+        if (parts.Length < 5) return null;
+        var discipline = Rows("discipline").FirstOrDefault(r => F(r, "name_string_id") == parts[0]);
+        var country = Rows("country").FirstOrDefault(r => F(r, "name_string_id") == parts[1]);
+        var vehicleClass = Rows("vehicle_class").FirstOrDefault(r => F(r, "name_string_id") == parts[3]);
+        if (discipline is null || country is null || vehicleClass is null) return null;
+        var tracks = Rows("track").Where(r => F(r, "name_string_id") == parts[2] && F(r, "country_id") == F(country, "id")).Select(r => F(r, "id")).ToList();
+        var vehicle = Rows("vehicle")
+            .Where(r => F(r, "car_model_name_string_id") == parts[4] && F(r, "vehicle_class_id") == F(vehicleClass, "id"))
+            .OrderBy(r => int.TryParse(F(r, "livery_index"), out var n) ? n : int.MaxValue)
+            .ThenBy(r => int.TryParse(F(r, "id"), out var n) ? n : int.MaxValue)
+            .FirstOrDefault();
+        if (tracks.Count == 0 || vehicle is null) return null;
+        return $"{F(discipline, "id")}|{string.Join(",", tracks.Take(8))}|{F(vehicle, "id")}";
+    }
 }
