@@ -33,6 +33,15 @@
 // eye: the headset's eye size is offered to the game as a display mode for that (device_hooks.cpp).
 // The race HUD is held back from the eyes and drawn once into its own image (DrawHud).
 // Measured on xr-sim: 90 stereo frames a second with 2064x2208 eyes (RTX 4080 SUPER).
+#ifdef DIRT1VR_TEST_HOOKS
+namespace dirt1vr::camera_watch {
+unsigned Frame() noexcept;
+void Begin(const BYTE* camera, int eye) noexcept;
+void End() noexcept;
+void Report() noexcept;
+}
+#endif
+
 namespace dirt1vr::stereo {
 namespace {
 
@@ -655,7 +664,19 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
         eye = index;
         MultiplyRows(eyes[index].eyePose, headWorld, eyeWorld);
         HookUpdateView(camera, nullptr);
+#ifdef DIRT1VR_TEST_HOOKS
+        static unsigned stereoDraws = 0;
+        const bool watch = camera_watch::Frame() && stereoDraws / 2 + 1 == camera_watch::Frame();
+        ++stereoDraws;
+        if(watch) camera_watch::Begin(camera, index);
         result = realDraw(view, nullptr, a, b, c);
+        if(watch) {
+            camera_watch::End();
+            if(index == 1) camera_watch::Report();
+        }
+#else
+        result = realDraw(view, nullptr, a, b, c);
+#endif
         copied &= CopyToEye(device, eyes[index]);
     }
     eye = -1;

@@ -13,3 +13,7 @@ const unsigned dirt1vr_slot_d3d9_EnumAdapterModes = SLOT(IDirect3D9, EnumAdapter
 const unsigned dirt1vr_slot_dev_Reset = SLOT(IDirect3DDevice9, Reset);
 const unsigned dirt1vr_slot_dev_Present = SLOT(IDirect3DDevice9, Present);
 const unsigned dirt1vr_slot_dev_SetRenderTarget = SLOT(IDirect3DDevice9, SetRenderTarget);
+const unsigned dirt1vr_slot_dev_DrawIndexedPrimitive = SLOT(IDirect3DDevice9, DrawIndexedPrimitive);
+const unsigned dirt1vr_slot_dev_DrawPrimitive = SLOT(IDirect3DDevice9, DrawPrimitive);
+const unsigned dirt1vr_slot_dev_DrawPrimitiveUP = SLOT(IDirect3DDevice9, DrawPrimitiveUP);
+const unsigned dirt1vr_slot_dev_DrawIndexedPrimitiveUP = SLOT(IDirect3DDevice9, DrawIndexedPrimitiveUP);

@@ -1245,6 +1245,23 @@ bool GetStereoEyes(IDirect3DDevice9* device, Eye (&eyes)[2]) noexcept {
         ViewAdjust(relative, eye.viewAdjust);
         EyePose(relative, eye.eyePose);
     }
+#ifdef DIRT1VR_TEST_HOOKS
+    // DIRT1VR_EYE_TEST: 1 = both eyes at the head's centre, 2 = the eyes' projections swapped,
+    // 3 = both projections symmetric (the widest). Finds what an eye-dependent fault follows.
+    static const int eyeTest = [] { wchar_t v[4]{}; return GetEnvironmentVariableW(L"DIRT1VR_EYE_TEST", v, 4) ? _wtoi(v) : 0; }();
+    if(eyeTest == 1)
+        for(Eye& e : eyes) e.eyePose[12] = e.eyePose[13] = e.eyePose[14] = 0;
+    if(eyeTest == 2) {
+        std::swap(eyes[0].tanLeft, eyes[1].tanLeft);
+        std::swap(eyes[0].tanRight, eyes[1].tanRight);
+    }
+    if(eyeTest == 3)
+        for(Eye& e : eyes) {
+            const float x = (std::max)(std::fabs(e.tanLeft), std::fabs(e.tanRight));
+            e.tanLeft = -x;
+            e.tanRight = x;
+        }
+#endif
     return true;
 }
 

@@ -189,5 +189,14 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
    add-on handling, game folder detection, troubleshooting and licences, package verification and
    end-to-end tests, field of view crop and VR antialiasing.
 8. 0.1.5 (done): dashboard view start by default, crash reports, intro skip, settings profiles
-   and simple view, 3D screenshots, release publish script. Next: the helmet-view steering wheel
-   in the left eye (known issue), driving controls, rumble, direct stage start, telemetry.
+   and simple view, 3D screenshots, release publish script.
+9. 0.1.6 (in progress): telemetry settings, pad rumble strength, repeatable end-to-end races
+   (`--launch --set`). Next: direct stage start, driving controls.
+
+Known issue: in the helmet view the steering wheel rim is missing in the left eye (dashboard view,
+the default, is fine). It follows the eye's projection: with the eyes' projections swapped it is
+the right eye, with both made symmetric at the widest it is both, and the eye position does not
+matter. The CPU reads the camera the same way in both eyes and both eyes make the same draw calls
+with the same buffers, shaders, states and bone constants, only the camera matrices differ
+(test-build tool: `DIRT1VR_CAMERA_WATCH=<frame>`, `src/camera_watch.cpp`; `DIRT1VR_EYE_TEST=1|2|3`).
+So it is hidden on the GPU; a frame capture of the left eye's pass should show by which draw.
