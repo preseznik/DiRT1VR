@@ -198,6 +198,7 @@ internal sealed class MainViewModel : ObservableObject
     public bool SteadyCockpit { get => s.SteadyCockpit; set => Set(s.SteadyCockpit, value, v => s.SteadyCockpit = v); }
     public bool StereoOutside { get => s.StereoOutside; set => Set(s.StereoOutside, value, v => s.StereoOutside = v); }
     public bool SkipIntro { get => s.SkipIntro; set => Set(s.SkipIntro, value, v => s.SkipIntro = v); }
+    public bool DetailAllAround { get => s.DetailAllAround; set => Set(s.DetailAllAround, value, v => s.DetailAllAround = v); }
     public bool LargeAddressAware { get => s.LargeAddressAware; set => Set(s.LargeAddressAware, value, v => s.LargeAddressAware = v); }
     public bool FpsDisplay { get => s.FpsDisplay; set => Set(s.FpsDisplay, value, v => s.FpsDisplay = v); }
 
@@ -248,7 +249,14 @@ internal sealed class MainViewModel : ObservableObject
     public Shortcut ShotKey { get => new(s.ShotKey, s.ShotMods); set { (s.ShotKey, s.ShotMods) = (value.Key, value.Mods); RaiseKeys(); } }
     private string? capturing;
     public string RecenterButtonText => capturing ?? LauncherState.RecenterDevice(s)?.ToString() ?? "(none)";
-    public string KeyHelp => LauncherState.KeyHelp(PanelKey, RecenterKey, LauncherState.RecenterDevice(s), FpsKey, ShotKey, VrKey);
+    public string KeyHelp => LauncherState.KeyHelp(PanelKey, RecenterKey, LauncherState.RecenterDevice(s), FpsKey, ShotKey, VrKey, s.PanelPadButton);
+    public string PanelPadHelp => LauncherState.PanelPadHelp;
+    public string[] PanelPadButtons { get; } = LauncherState.PanelPadButtons.Select(b => b.Name).ToArray();
+    public int PanelPadIndex
+    {
+        get => LauncherState.PanelPadIndex(s.PanelPadButton);
+        set { s.PanelPadButton = LauncherState.PanelPadButtons[Math.Clamp(value, 0, LauncherState.PanelPadButtons.Length - 1)].Mask; RaiseKeys(); }
+    }
 
     private void RaiseKeys()
     {

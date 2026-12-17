@@ -20,9 +20,7 @@
 namespace dirt1vr::test_pad {
 namespace {
 
-using GetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 using GetCapabilitiesFn = DWORD(WINAPI*)(DWORD, DWORD, XINPUT_CAPABILITIES*);
-GetStateFn realGetState{};
 GetCapabilitiesFn realGetCapabilities{};
 
 std::mutex lock;
@@ -105,8 +103,7 @@ void Poll() {
 
 bool Held() { return GetTickCount64() < holdUntil; }
 
-DWORD WINAPI HookGetState(DWORD user, XINPUT_STATE* state) {
-    DWORD result = realGetState(user, state);
+DWORD TestState(DWORD user, XINPUT_STATE* state, DWORD result) {
     if(user != 0 || !state) return result;
     if(result != ERROR_SUCCESS) *state = {};
     std::lock_guard guard(lock);
@@ -199,16 +196,14 @@ void Install() noexcept {
     swprintf_s(statePath, L"%s\\pad.state", GetConfig().logDir);
     HMODULE xinput = GetModuleHandleW(L"xinput1_3.dll");
     if(!xinput) xinput = LoadLibraryW(L"xinput1_3.dll");
-    void* getState = xinput ? reinterpret_cast<void*>(GetProcAddress(xinput, "XInputGetState")) : nullptr;
     void* getCaps = xinput ? reinterpret_cast<void*>(GetProcAddress(xinput, "XInputGetCapabilities")) : nullptr;
-    MH_STATUS a = getState ? MH_CreateHook(getState, reinterpret_cast<void*>(&HookGetState), reinterpret_cast<void**>(&realGetState))
-                           : MH_ERROR_FUNCTION_NOT_FOUND;
-    if(a == MH_OK) a = MH_EnableHook(getState);
+    input::SetTestPad(&TestState);
+    const bool a = input::InstallPad();
     MH_STATUS b = getCaps ? MH_CreateHook(getCaps, reinterpret_cast<void*>(&HookGetCapabilities),
                                           reinterpret_cast<void**>(&realGetCapabilities))
                           : MH_ERROR_FUNCTION_NOT_FOUND;
     if(b == MH_OK) b = MH_EnableHook(getCaps);
-    Log("test pad: XInputGetState %s, XInputGetCapabilities %s; driven by %ls", MH_StatusToString(a), MH_StatusToString(b),
+    Log("test pad: XInputGetState %s, XInputGetCapabilities %s; driven by %ls", a ? "MH_OK" : "failed", MH_StatusToString(b),
         statePath);
     input::SetTestFilters(&TestDeviceState, &TestDeviceData);
     input::Install();

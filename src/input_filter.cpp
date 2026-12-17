@@ -1,6 +1,7 @@
 #include "input_filter.h"
 #include "settings_panel.h"
 #include <MinHook.h>
+#include <cstdlib>
 #include <iterator>
 #include <mutex>
 
@@ -63,7 +64,66 @@ HRESULT STDMETHODCALLTYPE HookDeviceData(IDirectInputDevice8A* device, DWORD siz
     return hr;
 }
 
+using GetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+GetStateFn realGetState{};
+PadSource testPad{};
+
+DWORD RawState(DWORD user, XINPUT_STATE* state) {
+    DWORD result = realGetState(user, state);
+    if(testPad) result = testPad(user, state, result);
+    return result;
+}
+
+DWORD WINAPI HookGetState(DWORD user, XINPUT_STATE* state) {
+    const DWORD result = RawState(user, state);
+    if(result != ERROR_SUCCESS || !state) return result;
+    const WORD blocked = panel::BlockedPadButtons(state->Gamepad.wButtons);
+    if(blocked) {
+        state->Gamepad.wButtons &= WORD(~blocked);
+        static unsigned logged = 0; // each button once
+        if(blocked & ~logged) {
+            logged |= blocked;
+            Log("input: the settings panel keeps controller buttons %04x from the game", blocked);
+        }
+    }
+    if(panel::BlocksPadStick()) state->Gamepad.sThumbLX = state->Gamepad.sThumbLY = 0;
+    return result;
+}
+
 } // namespace
+
+void SetTestPad(PadSource source) noexcept { testPad = source; }
+
+bool InstallPad() noexcept {
+    static bool done = false;
+    if(done) return realGetState != nullptr;
+    done = true;
+    HMODULE xinput = GetModuleHandleW(L"xinput1_3.dll");
+    if(!xinput) xinput = LoadLibraryW(L"xinput1_3.dll");
+    void* target = xinput ? reinterpret_cast<void*>(GetProcAddress(xinput, "XInputGetState")) : nullptr;
+    MH_STATUS status = target ? MH_CreateHook(target, reinterpret_cast<void*>(&HookGetState), reinterpret_cast<void**>(&realGetState))
+                              : MH_ERROR_FUNCTION_NOT_FOUND;
+    if(status == MH_OK) status = MH_EnableHook(target);
+    if(status != MH_OK) realGetState = nullptr;
+    Log("input: XInputGetState (xinput1_3) %s", MH_StatusToString(status));
+    return realGetState != nullptr;
+}
+
+bool ReadPads(XINPUT_GAMEPAD& pad) noexcept {
+    pad = {};
+    if(!realGetState) return false;
+    bool any = false;
+    for(DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
+        XINPUT_STATE state{};
+        if(RawState(user, &state) != ERROR_SUCCESS) continue;
+        any = true;
+        const XINPUT_GAMEPAD& g = state.Gamepad;
+        pad.wButtons |= g.wButtons;
+        if(std::abs(int(g.sThumbLX)) > std::abs(int(pad.sThumbLX))) pad.sThumbLX = g.sThumbLX;
+        if(std::abs(int(g.sThumbLY)) > std::abs(int(pad.sThumbLY))) pad.sThumbLY = g.sThumbLY;
+    }
+    return any;
+}
 
 void SetTestFilters(StateFilter state, DataFilter data) noexcept {
     testState = state;

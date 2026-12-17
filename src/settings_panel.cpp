@@ -1,4 +1,5 @@
 #include "settings_panel.h"
+#include "input_filter.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -40,13 +41,22 @@ constexpr BYTE kPanelDiks[] = {0xC8 /*Up*/, 0xD0 /*Down*/, 0xCB /*Left*/, 0xCD /
                                0x01 /*Esc*/, 0x0E /*Backspace*/};
 constexpr int kPanelVks[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_BACK};
 
+// The controller's buttons the panel uses (D-pad, A, B, X, Y); its open button comes from the
+// launcher (DIRT1VR_PANEL_PAD). In the key state below the controller's buttons count as the keys
+// they stand for, and the open button as kPadOpen (a virtual-key code no key has).
+constexpr WORD kPadPanel = XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT |
+                           XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y;
+constexpr int kPadOpen = 0x07;
+constexpr SHORT kStickDirection = 16000; // of 32767: the left stick counts as a D-pad direction
+
 std::atomic<bool> open{false}, holding{false}; // holding: panel keys still down after it closed
+std::atomic<WORD> padHolding{0};               // the panel's controller buttons still down after it closed
 std::atomic<unsigned> openDik{0};
 Values shown{}, saved{};
 int selected = 0;
 unsigned version = 1;
 bool keyWas[256]{};
-ULONGLONG repeatAt = 0, heldSince = 0;
+ULONGLONG repeatAt = 0, heldSince = 0, rowRepeatAt = 0, rowHeldSince = 0;
 bool gdiplusReady = false;
 ULONG_PTR gdiplusToken = 0;
 
@@ -100,6 +110,7 @@ void SaveFile(const Values& v) {
 void Close() {
     open = false;
     holding = true;
+    padHolding = kPadPanel;
     ++version;
 }
 
@@ -119,6 +130,16 @@ void SetSeatCar(const char* car) noexcept {
     }
 }
 
+WORD BlockedPadButtons(WORD held) noexcept {
+    WORD blocked = held & WORD(GetConfig().panelPad);
+    if(open) return blocked | (held & kPadPanel);
+    const WORD still = padHolding.load() & held;
+    if(still != padHolding.load()) padHolding = still;
+    return blocked | still;
+}
+
+bool BlocksPadStick() noexcept { return open; }
+
 bool BlocksDik(unsigned dik) noexcept {
     if(dik && dik == openDik) return true;
     if(!open && !holding) return false;
@@ -135,6 +156,20 @@ Event Poll(Values& values) noexcept {
         for(int vk : kPanelVks) now[vk] = Down(vk);
         if(key) now[key] = Down(int(key));
     }
+    // The controller, whether or not the game window has the focus (the game reads it either way).
+    const WORD padKey = WORD(GetConfig().panelPad);
+    XINPUT_GAMEPAD pad{};
+    if((padKey || open) && input::ReadPads(pad)) {
+        const WORD b = pad.wButtons;
+        now[VK_UP] |= (b & XINPUT_GAMEPAD_DPAD_UP) || pad.sThumbLY > kStickDirection;
+        now[VK_DOWN] |= (b & XINPUT_GAMEPAD_DPAD_DOWN) || pad.sThumbLY < -kStickDirection;
+        now[VK_LEFT] |= (b & XINPUT_GAMEPAD_DPAD_LEFT) || pad.sThumbLX < -kStickDirection;
+        now[VK_RIGHT] |= (b & XINPUT_GAMEPAD_DPAD_RIGHT) || pad.sThumbLX > kStickDirection;
+        now[VK_RETURN] |= (b & XINPUT_GAMEPAD_A) != 0;
+        now[VK_ESCAPE] |= (b & XINPUT_GAMEPAD_B) != 0;
+        now[VK_BACK] |= (b & (XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y)) != 0;
+        now[kPadOpen] = padKey && (b & padKey) == padKey;
+    }
     Event event = Event::None;
     if(holding) {
         bool any = false;
@@ -142,31 +177,42 @@ Event Poll(Values& values) noexcept {
         if(!any) holding = false;
     }
     if(!open) {
-        if(key && Pressed(int(key), now)) {
+        if((key && Pressed(int(key), now)) || Pressed(kPadOpen, now)) {
             Clamp(values);
             saved = shown = values;
             open = true;
             holding = false;
-            heldSince = repeatAt = 0;
+            heldSince = repeatAt = rowHeldSince = rowRepeatAt = 0;
             ++version;
             event = Event::Opened;
-            Log("settings panel opened");
+            Log("settings panel opened (%s)", Pressed(kPadOpen, now) ? "controller" : "key");
         }
     } else if(Pressed(VK_ESCAPE, now)) {
         values = shown = saved;
         Close();
         event = Event::Cancelled;
         Log("settings panel cancelled");
-    } else if(Pressed(VK_RETURN, now) || (key && Pressed(int(key), now))) {
+    } else if(Pressed(VK_RETURN, now) || (key && Pressed(int(key), now)) || Pressed(kPadOpen, now)) {
         Clamp(values);
         saved = shown = values;
         SaveFile(values);
         Close();
         event = Event::Saved;
     } else {
+        // Up / down: one row a press; held, a row every 120 ms after 400 ms.
+        const ULONGLONG tick = GetTickCount64();
+        const int vertical = (now[VK_DOWN] ? 1 : 0) - (now[VK_UP] ? 1 : 0);
         int moved = 0;
-        if(Pressed(VK_UP, now)) moved = -1;
-        if(Pressed(VK_DOWN, now)) moved = 1;
+        if(vertical && (Pressed(VK_UP, now) || Pressed(VK_DOWN, now))) {
+            moved = vertical;
+            rowHeldSince = tick;
+            rowRepeatAt = tick + 400;
+        } else if(vertical && rowHeldSince && tick >= rowRepeatAt) {
+            moved = vertical;
+            rowRepeatAt = tick + 120;
+        } else if(!vertical) {
+            rowHeldSince = 0;
+        }
         if(moved) {
             selected = (selected + moved + kRowCount) % kRowCount;
             ++version;
@@ -174,7 +220,6 @@ Event Poll(Values& values) noexcept {
         const Row& row = kRows[selected];
         float change = 0;
         const int direction = (now[VK_RIGHT] ? 1 : 0) - (now[VK_LEFT] ? 1 : 0);
-        const ULONGLONG tick = GetTickCount64();
         if(direction && (Pressed(VK_RIGHT, now) || Pressed(VK_LEFT, now))) {
             change = float(direction);
             heldSince = tick;
@@ -201,6 +246,7 @@ Event Poll(Values& values) noexcept {
     }
     for(int vk : kPanelVks) keyWas[vk] = now[vk];
     if(key) keyWas[key] = now[key];
+    keyWas[kPadOpen] = now[kPadOpen];
     return event;
 }
 
@@ -245,7 +291,8 @@ bool Paint(BYTE* pixels) noexcept {
             Pen bar(accentColor, 6);
             g.DrawLine(&bar, 31.f, y - 2, 31.f, y + 46);
         }
-        const float shownValue = row.sign * (shown.*(row.field));
+        float shownValue = row.sign * (shown.*(row.field));
+        if(std::fabs(shownValue) < 0.0005f) shownValue = 0; // no "-0.0 cm"
         const bool signed_ = row.minimum < 0;
         swprintf_s(value, signed_ ? L"%+.1f cm" : L"%.0f cm", shownValue * 100);
         if(!signed_ && row.step < 0.01f) swprintf_s(value, L"%.1f cm", shownValue * 100);
@@ -256,9 +303,9 @@ bool Paint(BYTE* pixels) noexcept {
     }
     y = 1024 - 4 * 38 - 26;
     const wchar_t* help[] = {L"\x2191 / \x2193  choose      \x2190 / \x2192  change (hold: faster)",
-                             L"Backspace  default",
-                             L"Enter or Tab  save & close",
-                             L"Esc  cancel (put everything back)"};
+                             L"Backspace (controller X or Y)  default",
+                             L"Enter or Tab (A)  save & close",
+                             L"Esc (B)  cancel (put everything back)"};
     for(const wchar_t* line : help) {
         text(line, 40, y, 700, 38, fine, grey);
         y += 38;

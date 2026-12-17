@@ -38,9 +38,9 @@ Uninstalling first puts back anything an unfinished session left in the game fol
    starts `DiRT.exe`, and takes the file out again when the game closes.
 4. The keys below are the defaults; the launcher's Controls section changes them and adds a
    controller or wheel button for recentring. Ctrl+Delete recentres: the menu screen in front of you, or the seat in a race. Ctrl+F shows or hides the frame rate display. F9 switches the race between 3D and the flat screen.
-5. Tab opens the VR settings panel (in a race or in the menus): seat, race HUD and menu screen.
-   Up/Down choose a setting, Left/Right change it live, Backspace resets it, Enter or Tab saves,
-   Esc cancels. The HUD and screen go to `%LOCALAPPDATA%\DiRT1VR\panel.txt` (the launcher picks
+5. Tab, or Back on an Xbox controller, opens the VR settings panel (in a race or in the menus): seat,
+   race HUD and menu screen. Up/Down choose a setting, Left/Right change it live, Backspace resets
+   it, Enter or Tab saves, Esc cancels; on the controller the D-pad or left stick, X or Y, A and B. The HUD and screen go to `%LOCALAPPDATA%\DiRT1VR\panel.txt` (the launcher picks
    them up), the seat to `seats.txt`, for the car you drive (a car without its own seat uses the
    seat for all cars; the launcher lists and resets them). In a race, Ctrl + numpad also moves the seat: 8/2
    forward/back, 4/6 left/right, 9/3 up/down, 5 back to the game's camera.
@@ -62,6 +62,7 @@ with Ctrl, Alt or Shift if you want) and adds a controller or wheel button for r
 | --- | --- |
 | Ctrl+Delete | Recentre: the seat in a race, the menu screen in front of you elsewhere |
 | Tab | VR settings panel: seat, race HUD, menu screen (Up/Down choose, Left/Right change, Backspace default, Enter or Tab save, Esc cancel) |
+| Back (Xbox controller) | VR settings panel (D-pad or left stick choose and change, X or Y default, A save, B cancel) |
 | F9 | The race in 3D or on the flat screen |
 | Ctrl+F | Frame rate display in the headset |
 | Ctrl+F12 | 3D screenshot in the cockpit: both eyes side by side, `Pictures\DiRT 1 VR\DiRT1VR-<time>.png` |
@@ -87,11 +88,11 @@ for one start. Screenshots of every page are in [docs/launcher/wpf](docs/launche
 | --- | --- |
 | Game | Game folder (every install found is in its list), Large Address Aware in VR |
 | VR runtime | Runtime for DiRT (Default, VDXR, SteamVR, Meta Quest Link, Other), OpenXR add-ons to turn off for DiRT |
-| VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, steady cockpit camera, keep the horizon level, frame rate display, what the game window shows in 3D |
+| VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, steady cockpit camera, trackside detail all around, keep the horizon level, frame rate display, what the game window shows in 3D |
 | Race HUD | Distance, width, height |
 | Menu screen | Distance, width, height, curve, turns after you |
 | Seat positions | The seat per car (reset one or all) |
-| Controls | Driving controls (Set up…: bind wheel, pedals, shifter, Xbox controller or keys to steering, pedals, handbrake, gears, camera and pause, one by one or with the wizard; written into DiRT's `ActionMap` for the session over the game's own map for that device, and put back afterwards), controller rumble strength (100-400 % of the game's own), recentre, settings panel, 3D / flat, frame rate and 3D screenshot keys, recentre button |
+| Controls | Driving controls (Set up…: bind wheel, pedals, shifter, Xbox controller or keys to steering, pedals, handbrake, gears, camera and pause, one by one or with the wizard; written into DiRT's `ActionMap` for the session over the game's own map for that device, and put back afterwards), controller rumble strength (100-400 % of the game's own), recentre, settings panel (key and controller button), 3D / flat, frame rate and 3D screenshot keys, recentre button |
 | Telemetry | DiRT's own UDP telemetry for motion rigs and dashboards (SimHub): on/off, address, port, detail (extradata; 3 is the full 148-byte packet). Written into the game's `hardware_settings_config.xml` (`<motion>`) at launch, kept there |
 | Game profiles | Several DiRT careers side by side, read straight from the save files (player, completion, unlocks). **New profile…** makes a copy of DiRT's save, the same save with every car, track and championship unlocked, or a new career; **Use this profile** puts one into DiRT (DiRT closed), the save DiRT had goes back into its own profile, and a backup comes first, so **Undo** puts it back. Delete goes to the Recycle Bin. Kept in `%LOCALAPPDATA%\DiRT1VR\game-profiles` |
 | Direct start | Straight from DiRT's start into a Rally World single race: discipline, country, track, car class, car, laps, picked from the events your save has unlocked. The launcher reads them from the save and the game's database (no game start); reading them in DiRT itself is only a fallback when the save cannot be read. The mod sets the race up inside DiRT, as Rally World's own screen does, and DiRT skips its title screen, menus and service area (no keys pressed); DiRT's menu files are not changed. Needs a save: a new career first makes its profile on DiRT's title screen |
@@ -159,7 +160,8 @@ launcher, `artifacts\package\DiRT1VR-<version>.zip` and the Inno Setup 7 install
 | Hash gate: only the known `DiRT.exe` gets game hooks | `src/host.cpp`, `src/game_build.h` | rFactor1VR |
 | Device hooks: CreateDevice, Reset, Present | `src/device_hooks.cpp` | rFactor1VR (cut down) |
 | D3D9On12 + OpenXR: virtual screen, eye planes, projection layer | `src/vr_screen.cpp` | rFactor1VR (no pointer, mirror, effects) |
-| In-game settings panel (Tab), its picture and its keys kept from the game | `src/settings_panel.cpp`, `src/input_filter.cpp` | rFactor1VR seat panel |
+| In-game settings panel (Tab, controller Back), its picture and its keys and buttons kept from the game (DirectInput keyboard, XInputGetState of xinput1_3) | `src/settings_panel.cpp`, `src/input_filter.cpp` | rFactor1VR seat panel, DIRT3VR pad filter |
+| Trackside detail all around: the scene's culling frusta (0x7D8810, 0x7DEFF0, 0x7DFF90, before the eye passes) built from a cull camera turned with the head and widened to both eyes + 12° | `src/stereo.cpp` (HookCull) | new |
 | Per-eye stereo: View::Draw once per eye, eye pose and field of view on the main camera | `src/stereo.cpp` | new (Neon engine) |
 | Shadows fitted once to the game camera (widened to both eyes), receivers per eye | `src/stereo.cpp` (Shadows::Render 0x4205C0, receivers at 0x42244B) | new (DiRT2VR/GRIDAUTOSPORTVR idea) |
 | Which camera: per eye only in or on the player car (its bounding box), flat screen for chase, flybys, replays | `src/stereo.cpp` (StereoView) | new (DIRT3VR/DiRT2VR idea) |

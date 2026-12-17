@@ -19,7 +19,7 @@ namespace dirt1vr::fe_watch { void Install() noexcept; }
 
 namespace dirt1vr::window_pause { void Install() noexcept; }
 namespace dirt1vr::eye_resolution { void Install() noexcept; }
-namespace dirt1vr::input { bool Install() noexcept; }
+namespace dirt1vr::input { bool Install() noexcept; bool InstallPad() noexcept; }
 namespace dirt1vr::cockpit_start { void Install() noexcept; }
 namespace dirt1vr::crash_watch { void Install() noexcept; }
 namespace dirt1vr::startup_movies { void Install() noexcept; }
@@ -131,6 +131,7 @@ static void OnGameCodeReady() {
     fe_watch::Install();
 #endif
     if(GetConfig().vr || direct_start::Requested()) input::Install(); // the settings panel's keys stay away from the game; the direct start's go to it
+    if(GetConfig().vr) input::InstallPad(); // and its controller buttons
     probe::Install();
     window_pause::Install();
     cockpit_start::Install();

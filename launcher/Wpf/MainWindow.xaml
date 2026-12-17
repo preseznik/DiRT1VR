@@ -203,6 +203,8 @@
                                               ToolTip="In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you." />
                                     <CheckBox Content="3D outside the cockpit too (chase cameras, flybys, replays)" IsChecked="{Binding StereoOutside}"
                                               ToolTip="Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you." />
+                                    <CheckBox Content="Trackside detail all around (where you look, not only ahead)" IsChecked="{Binding DetailAllAround}"
+                                              ToolTip="Buildings, trees, tyre walls and crowds stay in place when you look to the side or back. DiRT itself only keeps what is ahead of the car. Off: the game&apos;s choice (slightly less to draw)." />
                                     <CheckBox Content="Skip the intro movie" IsChecked="{Binding SkipIntro}"
                                               ToolTip="The game starts at its title screen. No game file is changed; the credits still play." />
                                     <CheckBox Content="Large Address Aware in VR (4 GB; DiRT.exe is put back after play)" IsChecked="{Binding LargeAddressAware}"
@@ -292,6 +294,9 @@
                                     </w:Field>
                                     <w:Field Label="VR settings panel" ToolTip="Opens and closes the in-game VR settings panel (a key without Ctrl, Alt or Shift).">
                                         <w:ShortcutBox Value="{Binding PanelKey}" Modifiers="False" AutomationProperties.Name="VR settings panel key" />
+                                    </w:Field>
+                                    <w:Field Label="VR settings panel (controller)" ToolTip="{Binding PanelPadHelp}">
+                                        <ComboBox ItemsSource="{Binding PanelPadButtons}" SelectedIndex="{Binding PanelPadIndex}" AutomationProperties.Name="VR settings panel controller button" />
                                     </w:Field>
                                     <w:Field Label="3D / flat screen" ToolTip="Switches the race between 3D and the flat screen.">
                                         <w:ShortcutBox Value="{Binding VrKey}" AutomationProperties.Name="3D or flat screen key" />

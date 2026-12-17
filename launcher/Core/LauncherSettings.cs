@@ -36,6 +36,7 @@ internal sealed class LauncherSettings
     public int RecenterKey { get; set; } = 0x2E; // Delete
     public int RecenterMods { get; set; } = 1;
     public int PanelKey { get; set; } = 0x09; // Tab
+    public int PanelPadButton { get; set; } = 0x20; // Xbox controller Back (View); an XINPUT_GAMEPAD_* mask, 0 none
     public int VrKey { get; set; } = 0x78; // F9
     public int VrMods { get; set; }
     public int FpsKey { get; set; } = 0x46; // F
@@ -51,7 +52,7 @@ internal sealed class LauncherSettings
         var environment = new Dictionary<string, string>
         {
             ["DIRT1VR_RECENTER_KEY"] = Number(RecenterKey), ["DIRT1VR_RECENTER_MODS"] = Number(RecenterMods),
-            ["DIRT1VR_PANEL_KEY"] = Number(PanelKey),
+            ["DIRT1VR_PANEL_KEY"] = Number(PanelKey), ["DIRT1VR_PANEL_PAD"] = Number(PanelPadButton),
             ["DIRT1VR_VR_KEY"] = Number(VrKey), ["DIRT1VR_VR_MODS"] = Number(VrMods),
             ["DIRT1VR_FPS_KEY"] = Number(FpsKey), ["DIRT1VR_FPS_MODS"] = Number(FpsMods),
             ["DIRT1VR_SHOT_KEY"] = Number(ShotKey), ["DIRT1VR_SHOT_MODS"] = Number(ShotMods),
@@ -60,6 +61,7 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_SCREEN_CM"] = string.Create(invariant, $"{ScreenDistanceCm},{ScreenWidthCm},{ScreenHeightCm},{ScreenCurvePercent}");
         environment["DIRT1VR_SCREEN_FOLLOW"] = ScreenFollow ? "1" : "0";
         environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
+        environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
         environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
@@ -72,6 +74,7 @@ internal sealed class LauncherSettings
     }
     public bool LargeAddressAware { get; set; } = true;
     public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
+    public bool DetailAllAround { get; set; } = true; // VR: trackside objects chosen for where the head looks, not the game's forward view
     // Direct start: the mod sets this Rally World single race up in DiRT and starts it (discipline|country|track|class|car).
     public bool DirectStart { get; set; }
     public string DirectStartEvent { get; set; } = "";
@@ -118,6 +121,7 @@ internal sealed class LauncherSettings
         RecenterKey = from.RecenterKey;
         RecenterMods = from.RecenterMods;
         PanelKey = from.PanelKey;
+        PanelPadButton = from.PanelPadButton;
         VrKey = from.VrKey;
         VrMods = from.VrMods;
         FpsKey = from.FpsKey;
@@ -128,6 +132,7 @@ internal sealed class LauncherSettings
         RecenterButton = from.RecenterButton;
         LargeAddressAware = from.LargeAddressAware;
         SkipIntro = from.SkipIntro;
+        DetailAllAround = from.DetailAllAround;
     }
 
     private static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "settings.json");

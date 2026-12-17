@@ -22,9 +22,11 @@ internal sealed class MainForm : Form
     private readonly ValueSlider hudWidth = new(10, 1000, 10, "cm");
     private readonly ValueSlider hudHeight = new(-100, 100, 1, "cm");
     private readonly CheckBox skipIntro = new() { Text = "Skip the intro movie", AutoSize = true };
+    private readonly CheckBox detailAllAround = new() { Text = "Trackside detail all around (where you look, not only ahead)", AutoSize = true };
     private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
     private readonly CheckBox steadyCockpit = new() { Text = "Steady cockpit camera (no head bob, lean or shake from the game)", AutoSize = true };
     private readonly CheckBox cockpitStart = new() { Text = "Start races in the cockpit", AutoSize = true };
+    private readonly ComboBox panelPad = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
     private readonly ComboBox startView = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "Dashboard", "Helmet (head-cam)" } };
     private readonly CheckBox fpsDisplay = new() { Text = "Frame rate display in the headset (Ctrl+F in the game)", AutoSize = true };
     private readonly CheckBox levelHorizon = new() { Text = "Keep the horizon level when recentring (Ctrl+Delete)", AutoSize = true };
@@ -180,6 +182,7 @@ internal sealed class MainForm : Form
         Row(view, "Cockpit view", startView, "Helmet (the default): the driver's view with the arms on the steering wheel. Dashboard: the driver's seat without the helmet, closer to the wheel.");
         Span(view, steadyCockpit, "In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you.");
         Span(view, stereoOutside, "Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you.");
+        Span(view, detailAllAround, "Buildings, trees, tyre walls and crowds stay in place when you look to the side or back. DiRT itself only keeps what is ahead of the car. Off: the game's choice (slightly less to draw).");
         Span(view, skipIntro, "The game starts at its title screen. No game file is changed; the credits still play.");
         Span(view, largeAddressAware, "4 GB of address space for DiRT in VR instead of 2 GB. DiRT.exe is put back after play.");
         Span(view, fpsDisplay, "Frame rate and frame times in the headset from the start. Ctrl+F switches it in the game.");
@@ -237,6 +240,8 @@ internal sealed class MainForm : Form
         button.Controls.AddRange([recenterButtonLabel, recenterButtonSet, recenterButtonClear]);
         Row(controls, "Recentre button", button, "A game controller's or wheel's button that recentres too. Set…, then press the button.");
         Row(controls, "VR settings panel", panelKey, "Opens and closes the in-game VR settings panel (a key without Ctrl, Alt or Shift).");
+        foreach (var padButton in LauncherState.PanelPadButtons) panelPad.Items.Add(padButton.Name);
+        Row(controls, "VR settings panel (controller)", panelPad, LauncherState.PanelPadHelp);
         Row(controls, "3D / flat screen", vrKey, "Switches the race between 3D and the flat screen.");
         Row(controls, "Frame rate display", fpsKey, "Shows or hides the frame rate in the headset.");
         Row(controls, "3D screenshot", shotKey, "In the cockpit: both eyes side by side as a PNG in Pictures\\DiRT 1 VR.");
@@ -463,6 +468,7 @@ internal sealed class MainForm : Form
         folder.Text = settings.GameFolder ?? found.FirstOrDefault() ?? "";
         ShowValues();
         foreach (var box in new[] { recenterKey, panelKey, vrKey, fpsKey, shotKey }) box.Changed += (_, _) => ShowKeyHelp();
+        panelPad.SelectedIndexChanged += (_, _) => ShowKeyHelp();
         foreach (var choice in OpenXrRuntimes.Choices) runtime.Items.Add(OpenXrRuntimes.Label(choice));
         runtime.SelectedIndex = Math.Max(0, Array.IndexOf(OpenXrRuntimes.Choices, settings.Runtime));
         OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest;
@@ -689,12 +695,14 @@ internal sealed class MainForm : Form
         startView.SelectedIndex = settings.StartView == "dashboard" ? 0 : 1;
         largeAddressAware.Checked = settings.LargeAddressAware;
         skipIntro.Checked = settings.SkipIntro;
+        detailAllAround.Checked = settings.DetailAllAround;
         ShowDirectStart();
         ShowGameProfiles(null);
         steadyCockpit.Checked = settings.SteadyCockpit;
         diagnostics.Checked = settings.Diagnostics;
         recenterKey.Value = new Shortcut(settings.RecenterKey, settings.RecenterMods);
         panelKey.Value = new Shortcut(settings.PanelKey, 0);
+        panelPad.SelectedIndex = LauncherState.PanelPadIndex(settings.PanelPadButton);
         vrKey.Value = new Shortcut(settings.VrKey, settings.VrMods);
         fpsKey.Value = new Shortcut(settings.FpsKey, settings.FpsMods);
         shotKey.Value = new Shortcut(settings.ShotKey, settings.ShotMods);
@@ -711,7 +719,8 @@ internal sealed class MainForm : Form
 
     private void ShowKeyHelp()
     {
-        keyHelp.Text = LauncherState.KeyHelp(panelKey.Value, recenterKey.Value, recenterDevice, fpsKey.Value, shotKey.Value, vrKey.Value);
+        keyHelp.Text = LauncherState.KeyHelp(panelKey.Value, recenterKey.Value, recenterDevice, fpsKey.Value, shotKey.Value, vrKey.Value,
+            LauncherState.PanelPadButtons[Math.Max(0, panelPad.SelectedIndex)].Mask);
     }
 
     private async Task CaptureButton()
@@ -755,11 +764,13 @@ internal sealed class MainForm : Form
         settings.StartView = startView.SelectedIndex == 0 ? "dashboard" : "head-cam";
         settings.LargeAddressAware = largeAddressAware.Checked;
         settings.SkipIntro = skipIntro.Checked;
+        settings.DetailAllAround = detailAllAround.Checked;
         CollectDirectStart();
         settings.SteadyCockpit = steadyCockpit.Checked;
         settings.Diagnostics = diagnostics.Checked;
         (settings.RecenterKey, settings.RecenterMods) = (recenterKey.Value.Key, recenterKey.Value.Mods);
         settings.PanelKey = panelKey.Value.Key;
+        settings.PanelPadButton = LauncherState.PanelPadButtons[Math.Max(0, panelPad.SelectedIndex)].Mask;
         (settings.VrKey, settings.VrMods) = (vrKey.Value.Key, vrKey.Value.Mods);
         (settings.FpsKey, settings.FpsMods) = (fpsKey.Value.Key, fpsKey.Value.Mods);
         (settings.ShotKey, settings.ShotMods) = (shotKey.Value.Key, shotKey.Value.Mods);

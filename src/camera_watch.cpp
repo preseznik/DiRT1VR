@@ -8,8 +8,10 @@ extern "C" const unsigned dirt1vr_slot_dev_DrawIndexedPrimitive, dirt1vr_slot_de
 #ifdef DIRT1VR_TEST_HOOKS
 
 // Test builds only (DIRT1VR_TEST_HOOKS), DIRT1VR_CAMERA_WATCH=<stereo frame>: in that frame's two
-// eye passes, every DiRT.exe instruction that touches the main camera node's fov, aspect,
-// projection or view-projection (+0xE0..+0x1D0) is logged once per eye, with the field. The page(s)
+// eye passes, every DiRT.exe instruction that touches the main camera node's world, fov, aspect,
+// projection or view-projection (+0x80..+0x1D0) is logged once per eye, with the field; as eye -1,
+// those from the end of the frame before to the first eye pass (what reads the camera outside the
+// eye passes: the scene's culling, stereo.cpp). The page(s)
 // are guarded (PAGE_GUARD); a vectored handler records the access and single-steps the instruction
 // to guard the page again. Slow, for two frames only. The same frame also records every draw
 // call of both eyes (buffers, shaders, render states, vertex and pixel shader constants) and logs
@@ -19,7 +21,7 @@ extern "C" const unsigned dirt1vr_slot_dev_DrawIndexedPrimitive, dirt1vr_slot_de
 namespace dirt1vr::camera_watch {
 namespace {
 
-constexpr unsigned kBegin = 0xE0, kEnd = 0x1D0;
+constexpr unsigned kBegin = 0x80, kEnd = 0x1D0; // world (+0x80) to view-projection
 const BYTE* node{};
 uintptr_t pageLow{}, pageHigh{};
 volatile LONG armed = 0;
@@ -198,7 +200,7 @@ void End() noexcept {
 
 void Report() noexcept {
     static const char* const names[] = {"fov", "near", "far", "aspect"};
-    Log("camera watch: %u distinct DiRT.exe accesses to the camera's fov..view-projection in the eye passes", hitCount);
+    Log("camera watch: %u distinct DiRT.exe accesses to the camera's world..view-projection (eye -1: the frame before, outside the eye passes)", hitCount);
     for(unsigned i = 0; i < hitCount; ++i) {
         const Hit& h = hits[i];
         char field[32];

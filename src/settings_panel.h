@@ -9,8 +9,11 @@
 // The settings: the seat (sideways, height, forward), the race HUD (distance, width, height) and
 // the menu screen (distance, width). They change live. Saving writes %LOCALAPPDATA%\DiRT1VR\panel.txt
 // (HUD and screen; the launcher reads it back) and seats.txt (vr_screen.cpp: one seat per car).
-// While the panel is open the game does not see the keys it uses (input_filter.cpp), nor ever the
-// panel key itself.
+// On an Xbox controller: the panel button (DIRT1VR_PANEL_PAD, Back) opens it and saves; D-pad or
+// left stick up/down choose, left/right change (hold to go faster), A saves, B cancels, X or Y puts
+// the setting back to its default.
+// While the panel is open the game does not see the keys and buttons it uses (input_filter.cpp),
+// nor ever the panel key or button itself; held ones stay hidden until they are let go.
 namespace dirt1vr::panel {
 
 // Metres. The seat is in the recentred head frame (OpenXR axes: +X right, +Y up, +Z back);
@@ -38,5 +41,9 @@ void SetSeatCar(const char* car) noexcept;
 
 // Input thread: whether the game must not see this DirectInput key now.
 bool BlocksDik(unsigned dik) noexcept;
+// Controller thread (input_filter.cpp): of the buttons held, those the game must not see now; and
+// whether it must not see the left stick (it chooses and changes the panel's settings).
+WORD BlockedPadButtons(WORD held) noexcept;
+bool BlocksPadStick() noexcept;
 
 } // namespace dirt1vr::panel

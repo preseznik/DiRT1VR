@@ -70,6 +70,7 @@ Config LoadConfig() {
         if(length > 0 && length < sizeof view && (strcmp(view, "dashboard") == 0 || strcmp(view, "head-cam") == 0)) strcpy_s(c.startView, view);
     }
     c.carLod = (std::min)(EnvNumber(L"DIRT1VR_CAR_LOD", 1), 1u);
+    c.cullHead = EnvNumber(L"DIRT1VR_CULL_HEAD", 1) != 0;
     c.shadows = (std::min)(EnvNumber(L"DIRT1VR_SHADOWS", 1), 1u);
     c.shadowsOnce = EnvNumber(L"DIRT1VR_SHADOWS_ONCE", 1) != 0;
     c.fpsDisplay = EnvNumber(L"DIRT1VR_FPS", 0) != 0;
@@ -102,6 +103,7 @@ Config LoadConfig() {
     c.mirror = (std::min)(EnvNumber(L"DIRT1VR_MIRROR", 1), 2u);
     c.windowPresent = EnvNumber(L"DIRT1VR_WINDOW_PRESENT", 1) != 0;
     c.panelKey = EnvNumber(L"DIRT1VR_PANEL_KEY", VK_TAB) & 0xFF;
+    c.panelPad = EnvNumber(L"DIRT1VR_PANEL_PAD", 0x0020) & 0xFFFF & ~0xF00Fu; // not the buttons the panel uses
     float screen[4]{};
     if(EnvFloats(L"DIRT1VR_SCREEN_CM", screen, 4) || EnvFloats(L"DIRT1VR_SCREEN_CM", screen, 3) || EnvFloats(L"DIRT1VR_SCREEN_CM", screen, 2)) {
         c.screenDistance = std::clamp(screen[0], 50.0f, 1000.0f) / 100;

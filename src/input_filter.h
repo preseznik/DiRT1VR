@@ -2,6 +2,7 @@
 #include "common.h"
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
+#include <xinput.h>
 
 // The game's keyboard, as DiRT reads it: DirectInput 8 only (GetDeviceState for the 256-byte key
 // state, GetDeviceData for buffered key events). Every DirectInput keyboard shares one vtable, so
@@ -19,5 +20,15 @@ void SetMenuFilters(StateFilter state, DataFilter data) noexcept;
 
 // Hooks the keyboard once (any thread, before the game makes its devices). False if it cannot.
 bool Install() noexcept;
+
+// The game's Xbox controllers, as DiRT reads them: XInputGetState of xinput1_3.dll, hooked once
+// (InstallPad). What the game gets passes through the test pad (test builds), then the settings
+// panel, which takes away the buttons it uses while open (and its open button always).
+using PadSource = DWORD (*)(DWORD user, XINPUT_STATE* state, DWORD result);
+void SetTestPad(PadSource source) noexcept;
+bool InstallPad() noexcept;
+// The settings panel's view: every connected controller combined (buttons or-ed, the strongest
+// stick), before the panel's own filter. False when none is connected.
+bool ReadPads(XINPUT_GAMEPAD& pad) noexcept;
 
 } // namespace dirt1vr::input

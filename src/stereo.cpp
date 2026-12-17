@@ -81,6 +81,22 @@ constexpr build::Site kShadowReceivers[build::Count] = {{0x42244B, "8b 43 0c 0f 
 // With the cascades fitted to the same camera in both eyes, the second eye uses the maps the first
 // one drew (DIRT1VR_SHADOWS_ONCE, on by default).
 constexpr build::Site kShadowCascade[build::Count] = {{0x41F0A0, "55 8b ec 83 e4 f0 83 ec 74 53 56 8b f1 83 7e 08 00"}};
+// The scene's own culling, outside the eye passes: once a frame, before View::Draw, the scene
+// manager picks the trackside objects (buildings, trees, tyre walls, crowds; the track's static
+// scene) to draw this frame with the frustum of the game's camera, which looks ahead of the car:
+// in VR whatever is beside or behind the car was missing when the head turned. Three functions
+// build those frusta, thiscall(scene, context, out) ret 8, the camera at [context+0x24] (its fov,
+// aspect, near and view): 0x7D8810 (called by the scene's prepare 0x7E3EB0), 0x7DEFF0 (same) and
+// 0x7DFF90 (0x7E46F0); for the race's main camera they run outside the eye passes (an in-car
+// mirror's camera is culled inside the first eye's pass and keeps its own). Each gets a cull camera turned with the head (the last frame's head pose)
+// and wide enough for both eyes plus a margin for the head's turn in one frame
+// (DIRT1VR_CULL_HEAD=0 keeps the game's).
+constexpr build::Site kCullFrustum[3][build::Count] = {
+    {{0x7D8810, "55 8b ec 83 e4 f0 81 ec 84 01 00 00 53 56 57 8b"}},
+    {{0x7DEFF0, "55 8b ec 83 e4 f0 81 ec 68 01 00 00 56 57 8b 7d"}},
+    {{0x7DFF90, "55 8b ec 83 e4 f0 81 ec 68 01 00 00 56 57 8b 7d"}},
+};
+constexpr unsigned kCullMarginDegrees = 12;
 constexpr uintptr_t kMainViewVtable = 0xAAA418;
 constexpr uintptr_t kCameraVtable = 0xB11950;
 constexpr unsigned kWorld = 0x80, kFov = 0xE4, kAspect = 0xF0, kProjection = 0x110, kSavedBegin = 0x80, kSavedEnd = 0x1D0;
@@ -549,6 +565,58 @@ uint32_t __fastcall HookSelectLods(void* self, void*, const float* viewProjectio
     return result;
 }
 
+// ---- the scene's culling: for the head ----
+using CullFn = uint32_t(__fastcall*)(void* scene, void* edx, BYTE* context, void* out);
+CullFn realCull[3]{};
+volatile bool cullValid = false; // set after the eye passes, read by the next frame's scene prepare
+float cullPose[16]{};          // the head (between the eyes) in the game camera's frame, last stereo frame
+float cullFov = 0, cullAspect = 0;
+BYTE* cullCamera{};            // the race's main camera of the last stereo frame
+unsigned cullCalls = 0;
+
+// After the eye passes: what the next frame's culling should cover.
+void BuildCullPose() {
+    float tanX = 0, tanY = 0;
+    for(const vr::Eye& e : eyes) {
+        tanX = (std::max)({tanX, std::fabs(e.tanLeft), std::fabs(e.tanRight)});
+        tanY = (std::max)({tanY, std::fabs(e.tanUp), std::fabs(e.tanDown)});
+    }
+    if(tanX <= 0 || tanY <= 0) return;
+    const float margin = kCullMarginDegrees * 3.14159265f / 180;
+    const float halfX = (std::min)(std::atan(tanX) + margin, 1.45f), halfY = (std::min)(std::atan(tanY) + margin, 1.45f);
+    memcpy(cullPose, eyes[0].eyePose, sizeof cullPose);
+    for(int i = 12; i < 15; ++i) cullPose[i] = (eyes[0].eyePose[i] + eyes[1].eyePose[i]) * 0.5f;
+    cullCamera = camera;
+    cullFov = 2 * halfY * 180 / 3.14159265f;
+    cullAspect = std::tan(halfX) / std::tan(halfY);
+    cullValid = true;
+}
+
+template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context, void* out) {
+    BYTE* cam = nullptr;
+    __try {
+        cam = *reinterpret_cast<BYTE**>(context + 0x24);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+    }
+    // Only the race's main camera, outside the eye passes, while the race is in 3D.
+    if(!cam || cam != cullCamera || eye >= 0 || !cullValid || !GetConfig().cullHead || shownView != View::InCar && !GetConfig().stereoOutside)
+        return realCull[N](scene, nullptr, context, out);
+    BYTE saved[kSavedEnd - kSavedBegin];
+    memcpy(saved, cam + kSavedBegin, sizeof saved);
+    float world[16];
+    MultiplyRows(cullPose, reinterpret_cast<const float*>(cam + kWorld), world);
+    memcpy(cam + kWorld, world, sizeof world);
+    *reinterpret_cast<float*>(cam + kFov) = cullFov;
+    *reinterpret_cast<float*>(cam + kAspect) = cullAspect;
+    realUpdateProjection(cam, nullptr);
+    realUpdateView(cam, nullptr);
+    const uint32_t result = realCull[N](scene, nullptr, context, out);
+    memcpy(cam + kSavedBegin, saved, sizeof saved);
+    if(++cullCalls == 1)
+        Log("stereo: the scene's objects are chosen for the head's view (%.0f deg high, aspect %.2f)", cullFov, cullAspect);
+    return result;
+}
+
 // In the eye passes the race HUD is not drawn into the eyes: it is drawn once, after them, into its
 // own image (DrawHud).
 uint32_t __fastcall HookRenderPlugin(void* manager, void*, void* plugin) {
@@ -646,7 +714,10 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
     if(eye >= 0 || !device || *static_cast<const uintptr_t*>(view) != kMainViewVtable) return realDraw(view, nullptr, a, b, c);
     BYTE* node = MainCamera(view);
     UpdateCarId();
-    if(!node || !StereoView(node) || !vr::GetStereoEyes(device, eyes)) return realDraw(view, nullptr, a, b, c);
+    if(!node || !StereoView(node) || !vr::GetStereoEyes(device, eyes)) {
+        cullValid = false; // no 3D this frame: the scene's culling is the game's again
+        return realDraw(view, nullptr, a, b, c);
+    }
     camera = node;
     drawThread = GetCurrentThreadId();
     BYTE saved[kSavedEnd - kSavedBegin];
@@ -673,12 +744,15 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
         if(watch) {
             camera_watch::End();
             if(index == 1) camera_watch::Report();
+        } else if(index == 1 && camera_watch::Frame() > 1 && (stereoDraws - 1) / 2 + 2 == camera_watch::Frame()) {
+            camera_watch::Begin(camera, -1); // the frame before: whatever reads the camera outside the eye passes (eye -1)
         }
 #else
         result = realDraw(view, nullptr, a, b, c);
 #endif
         copied &= CopyToEye(device, eyes[index]);
     }
+    if(GetConfig().cullHead && realCull[0]) BuildCullPose();
     eye = -1;
     QueryPerformanceCounter(&passEnd);
     QueryPerformanceFrequency(&frequency);
@@ -776,6 +850,12 @@ void Install() noexcept {
     if(!realDraw) return;
     if(!HookSite(ForBuild(kFeRender), "FERenderer::Render", reinterpret_cast<void*>(&HookFeRender), &realFeRender))
         realFeRender = nullptr; // the race menus stay in the eyes
+    if(!config.cullHead)
+        Log("stereo: the scene's objects are chosen for the game's view (DIRT1VR_CULL_HEAD=0)");
+    else if(!HookSite(ForBuild(kCullFrustum[0]), "Scene cull frustum 1", reinterpret_cast<void*>(&HookCull<0>), &realCull[0]) ||
+            !HookSite(ForBuild(kCullFrustum[1]), "Scene cull frustum 2", reinterpret_cast<void*>(&HookCull<1>), &realCull[1]) ||
+            !HookSite(ForBuild(kCullFrustum[2]), "Scene cull frustum 3", reinterpret_cast<void*>(&HookCull<2>), &realCull[2]))
+        realCull[0] = nullptr; // the game's culling (the hooks placed call through)
     if(!config.shadows)
         Log("stereo: shadows fitted per eye (DIRT1VR_SHADOWS=0)");
     // The receivers' hook first: without it the stable shadow camera would misplace every shadow.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1
+
+- Trackside detail all around: buildings, trees, tyre walls and crowds no longer disappear when you
+  look to the side or back in the cockpit. DiRT picks what to draw once a frame for its own camera,
+  which looks ahead of the car; in 3D it now picks for where your head looks, wide enough for both
+  eyes. Launcher option (VR view, on by default); about the same frame time.
+- The VR settings panel works on an Xbox controller: Back (View) opens it (choose another button,
+  or none, in Controls), D-pad or left stick chooses and changes (hold to go faster), A saves, B
+  cancels, X or Y puts a setting back to its default. The game does not see the panel button, nor
+  the panel's buttons and left stick while it is open. Up/Down also repeat when held.
+
 ## 0.2.0
 
 - Fixed: with Diagnostic logging on (Setup), VR races stayed on the virtual screen and the VR key

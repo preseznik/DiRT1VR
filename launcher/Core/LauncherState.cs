@@ -89,9 +89,19 @@ internal static partial class LauncherState
 
     public static void OpenUrl(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
 
-    public static string KeyHelp(Shortcut panel, Shortcut recenter, DeviceButton? device, Shortcut fps, Shortcut shot, Shortcut vr) =>
-        $"In the game: {panel} opens the VR settings panel (seat, race HUD, menu screen; arrows change, Enter saves, " +
-        $"Esc cancels; what it saves shows up here next time). {recenter} recentres" +
+    // The Xbox controller buttons that can open the VR settings panel (not the ones it uses: D-pad,
+    // A, B, X, Y; nor Start, the game's pause). The game never sees the one chosen.
+    public static readonly (string Name, int Mask)[] PanelPadButtons =
+        [("None", 0), ("Back (View)", 0x20), ("Left stick click", 0x40), ("Right stick click", 0x80), ("LB", 0x100), ("RB", 0x200)];
+
+    public static int PanelPadIndex(int mask) => Math.Max(0, Array.FindIndex(PanelPadButtons, b => b.Mask == mask));
+
+    public const string PanelPadHelp = "The Xbox controller button that opens the VR settings panel and saves it. In the panel: D-pad or left stick to choose and change (hold: faster), A saves, B cancels, X or Y puts the setting back to its default. The game does not see this button, nor the panel's buttons while it is open.";
+
+    public static string KeyHelp(Shortcut panel, Shortcut recenter, DeviceButton? device, Shortcut fps, Shortcut shot, Shortcut vr, int padButton = 0) =>
+        $"In the game: {panel}" + (padButton != 0 ? $" or the controller's {PanelPadButtons[PanelPadIndex(padButton)].Name}" : "") +
+        " opens the VR settings panel (seat, race HUD, menu screen; arrows or D-pad change, Enter or A saves, " +
+        $"Esc or B cancels; what it saves shows up here next time). {recenter} recentres" +
         (device is null ? "" : $" (and {device})") + $", {fps} shows the frame rate, {shot} takes a 3D screenshot (Pictures\\DiRT 1 VR), {vr} switches " +
         "the race between 3D and the flat screen. Ctrl + numpad 8/2, 4/6, 9/3 move the seat, and Ctrl + numpad 5 puts it back. " +
         "Seats are kept per car.";
