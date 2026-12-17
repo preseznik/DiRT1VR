@@ -6,6 +6,31 @@ namespace DiRT1VR;
 internal sealed record SessionRequest(string Game, bool Vr, int EyePercent, int ScreenDistanceCm, int ScreenWidthCm, int HudDistanceCm, int HudWidthCm, int HudHeightCm, bool StereoOutside, bool CockpitStart, bool SteadyCockpit, bool LargeAddressAware, bool FpsDisplay, bool LevelHorizon, int Mirror, bool Diagnostics, int Msaa, IReadOnlyDictionary<string, string> Renderer,
     string Runtime = OpenXrRuntimes.Default, DrivingControls? Driving = null);
 
+internal static class SessionRequests
+{
+    // A session with the saved settings. scan: the mod reads the Rally World lists into that file
+    // and closes DiRT (no direct start, no driving controls); driving: controls from that file.
+    public static SessionRequest From(LauncherSettings settings, string game, bool vr, string runtime, string? scan = null, string? driving = null)
+    {
+        var renderer = settings.RendererEnvironment();
+        if (scan is not null)
+        {
+            renderer.Remove("DIRT1VR_DIRECT_START");
+            Directory.CreateDirectory(Path.GetDirectoryName(scan)!);
+            renderer["DIRT1VR_DIRECT_SCAN"] = scan;
+        }
+        return new SessionRequest(game, vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
+            settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit,
+            settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, renderer, runtime,
+            scan is null ? DrivingControls.Load(driving) : null);
+    }
+
+    // The status line after a session.
+    public static string Outcome(SessionResult result) =>
+        (result.VrProblem is { } problem ? problem + " " : "") + (result.Crash is { } crash ? crash + " " : "")
+        + (result.VrProblem is null && result.Crash is null ? "Finished. " : "") + "The original files are back.";
+}
+
 // How a session ended: the game's exit code, and why VR did not start when the renderer said so.
 // Crash: a sentence naming the crash dump the renderer wrote into the session's log folder, or null.
 internal sealed record SessionResult(int ExitCode, string? VrProblem, string? Crash = null);

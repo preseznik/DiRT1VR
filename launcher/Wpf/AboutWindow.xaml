@@ -1,0 +1,38 @@
+<w:LauncherWindow x:Class="DiRT1VR.Wpf.AboutWindow" x:ClassModifier="internal"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:w="clr-namespace:DiRT1VR.Wpf"
+                  Title="DiRT 1 VR — Help / About" Width="780" Height="620" MinWidth="520" MinHeight="420"
+                  WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel>
+        <Rectangle DockPanel.Dock="Top" Height="8" Fill="{DynamicResource Red}" />
+        <Grid DockPanel.Dock="Bottom" Background="{DynamicResource Bar}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="6" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Rectangle Fill="{DynamicResource Stripes}" />
+            <Button Grid.Row="1" Style="{StaticResource BarButton}" Content="Close" IsCancel="True" HorizontalAlignment="Right" Margin="0,10,16,10" MinWidth="90" />
+        </Grid>
+        <TabControl x:Name="Tabs" Style="{StaticResource PageTabs}">
+            <TabItem Header="ABOUT" AutomationProperties.Name="About">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="22,16,22,16">
+                    <StackPanel>
+                        <TextBlock Text="DIRT 1 VR" FontFamily="{DynamicResource Display}" FontSize="34" />
+                        <TextBlock x:Name="Version" Margin="0,4,0,12" FontWeight="Bold" />
+                        <TextBlock Margin="0,0,0,16" Text="Colin McRae: DiRT (2007) in a VR headset through OpenXR: menus on a flat virtual screen, the race in 3D from the cockpit with head tracking, the race HUD on its own panel, and an in-game VR settings panel." />
+                        <WrapPanel x:Name="Links" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="INSTRUCTIONS" AutomationProperties.Name="Instructions">
+                <TextBox x:Name="Help" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="{DynamicResource Paper}"
+                         FontFamily="Consolas, Courier New" FontSize="13" Padding="18,12" AutomationProperties.Name="Instructions" />
+            </TabItem>
+            <TabItem Header="WHAT'S NEW" AutomationProperties.Name="What's new">
+                <TextBox x:Name="News" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="{DynamicResource Paper}"
+                         FontSize="14" Padding="18,12" AutomationProperties.Name="What's new" />
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</w:LauncherWindow>

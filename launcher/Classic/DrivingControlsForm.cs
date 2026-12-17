@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Windows.Forms;
 namespace DiRT1VR;
 
 // Driving controls: bind wheel, pedals, shifter, controller or keys to DiRT's driving actions,
@@ -190,7 +192,7 @@ internal sealed class DrivingControlsForm : Form
         if (capturing is null) return base.ProcessCmdKey(ref msg, keyData);
         if (keyData == Keys.Escape) { Captured(null); return true; }
         if (keyData == Keys.Enter && wizard is not null) { wizard.Finish(); NextWizardStep(); return true; }
-        if (Selected is null && DrivingControls.KeyInput(keyData) is { } key)
+        if (Selected is null && DrivingControls.KeyInput((int)(keyData & Keys.KeyCode), (keyData & Keys.Modifiers) != 0) is { } key)
         {
             Captured(new DrivingBinding { Action = capturing, DeviceId = KeyboardId, Device = "Keyboard", DeviceType = "keyboard", Input = key });
             return true;

@@ -147,30 +147,30 @@ internal sealed class DrivingControls
         return null;
     }
 
-    public static string? KeyInput(Keys key)
+    // A key pressed without Ctrl, Alt or Shift (its virtual-key code), as a binding's Input, if DiRT has a name for it.
+    public static string? KeyInput(int key, bool modifiers)
     {
-        var value = (int)(key & Keys.KeyCode);
-        if ((key & Keys.Modifiers) != 0 || KeyName("vk_code_0x" + value.ToString("X2", CultureInfo.InvariantCulture)) is null) return null;
-        return "vk_code_0x" + value.ToString("X2", CultureInfo.InvariantCulture);
+        var input = "vk_code_0x" + key.ToString("X2", CultureInfo.InvariantCulture);
+        return modifiers || KeyName(input) is null ? null : input;
     }
 
     // DiRT's keyboard names (win_key_*), as in its own maps.
     private static string? KeyName(string input)
     {
         if (!input.StartsWith("vk_code_0x", StringComparison.Ordinal) || !int.TryParse(input[10..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code)) return null;
-        var key = (Keys)code;
-        if (key is >= Keys.A and <= Keys.Z) return "win_key_" + key.ToString().ToLowerInvariant();
-        if (key is >= Keys.D0 and <= Keys.D9) return "win_key_" + (code - (int)Keys.D0).ToString(CultureInfo.InvariantCulture);
-        if (key is >= Keys.F1 and <= Keys.F12) return "win_key_" + key.ToString().ToLowerInvariant();
-        if (key is >= Keys.NumPad0 and <= Keys.NumPad9) return "win_key_numpad" + (code - (int)Keys.NumPad0).ToString(CultureInfo.InvariantCulture);
+        var key = (VirtualKey)code;
+        if (key is >= VirtualKey.A and <= VirtualKey.Z) return "win_key_" + key.ToString().ToLowerInvariant();
+        if (key is >= VirtualKey.D0 and <= VirtualKey.D9) return "win_key_" + (code - (int)VirtualKey.D0).ToString(CultureInfo.InvariantCulture);
+        if (key is >= VirtualKey.F1 and <= VirtualKey.F12) return "win_key_" + key.ToString().ToLowerInvariant();
+        if (key is >= VirtualKey.NumPad0 and <= VirtualKey.NumPad9) return "win_key_numpad" + (code - (int)VirtualKey.NumPad0).ToString(CultureInfo.InvariantCulture);
         return key switch
         {
-            Keys.Escape => "win_key_escape", Keys.Space => "win_key_space", Keys.Up => "win_key_up", Keys.Down => "win_key_down",
-            Keys.Left => "win_key_left", Keys.Right => "win_key_right", Keys.Return => "win_key_return", Keys.Tab => "win_key_tab",
-            Keys.Home => "win_key_home", Keys.End => "win_key_end", Keys.Delete => "win_key_delete", Keys.Insert => "win_key_insert",
-            Keys.PageUp => "win_key_pageUp", Keys.PageDown => "win_key_pageDown", Keys.Back => "win_key_back",
-            Keys.LShiftKey or Keys.ShiftKey => "win_key_lShift", Keys.RShiftKey => "win_key_rShift",
-            Keys.LControlKey or Keys.ControlKey => "win_key_lControl", Keys.RControlKey => "win_key_rControl",
+            VirtualKey.Escape => "win_key_escape", VirtualKey.Space => "win_key_space", VirtualKey.Up => "win_key_up", VirtualKey.Down => "win_key_down",
+            VirtualKey.Left => "win_key_left", VirtualKey.Right => "win_key_right", VirtualKey.Return => "win_key_return", VirtualKey.Tab => "win_key_tab",
+            VirtualKey.Home => "win_key_home", VirtualKey.End => "win_key_end", VirtualKey.Delete => "win_key_delete", VirtualKey.Insert => "win_key_insert",
+            VirtualKey.PageUp => "win_key_pageUp", VirtualKey.PageDown => "win_key_pageDown", VirtualKey.Back => "win_key_back",
+            VirtualKey.LShiftKey or VirtualKey.ShiftKey => "win_key_lShift", VirtualKey.RShiftKey => "win_key_rShift",
+            VirtualKey.LControlKey or VirtualKey.ControlKey => "win_key_lControl", VirtualKey.RControlKey => "win_key_rControl",
             _ => null,
         };
     }

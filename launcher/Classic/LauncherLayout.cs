@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Windows.Forms;
 namespace DiRT1VR;
 
 // The launcher's building blocks, as in the other VR mods' launchers: sections with a heading that

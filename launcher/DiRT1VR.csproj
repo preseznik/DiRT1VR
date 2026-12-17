@@ -2,13 +2,19 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Two looks over one core (Core\DiRT1VR.Core.csproj): the WPF launcher (Wpf\, the default)
+         and the WinForms one (Classic\), chosen by the LauncherUi setting or dash-dash classic. -->
+    <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>DiRT1VR</RootNamespace>
     <AssemblyName>DiRT1VR</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The manifest declares per-monitor DPI v2 for WPF; WinForms is told the same in code. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <Version>0.1.7</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
@@ -17,6 +23,17 @@
     <!-- The native build's output folder (tools/build.ps1). -->
     <NativeBin Condition="'$(NativeBin)' == ''">..\build\native\bin</NativeBin>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Core\**" />
+    <None Remove="Core\**" />
+    <Page Remove="Core\**" />
+    <ProjectReference Include="Core\DiRT1VR.Core.csproj" />
+    <!-- Both UI frameworks are referenced: their names clash (Application, Button, Color...), so no
+         file gets them implicitly; each file says which one it uses. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+  </ItemGroup>
   <ItemGroup>
     <!-- The d3d9.dll proxy, staged into the game folder for each session. -->
     <Content Condition="Exists('$(NativeBin)\d3d9.dll')" Include="$(NativeBin)\d3d9.dll" Link="renderer\d3d9.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

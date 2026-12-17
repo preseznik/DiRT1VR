@@ -23,8 +23,28 @@ internal static class Program
         // DiRT1VR.exe --driving-preview <game> <driving.json> <folder>: writes the ActionMap files a
         // session would put into the game (for checking them); the game folder is only read.
         if (args.Length == 4 && args[0] == "--driving-preview") return DrivingPreview(args[1], args[2], args[3]);
+        // The window: the WPF launcher, or the WinForms one (Classic) when chosen. Both run the same Core.
+        // If the WPF window cannot open (a broken graphics stack, a theme error), the Classic one
+        // opens instead, and the reason is kept in the logs folder.
+        if (!LauncherState.Classic(LauncherSettings.Load(), args))
+        {
+            try
+            {
+                Wpf.LauncherApp.Run();
+                return 0;
+            }
+            catch (Exception error) when (!Wpf.LauncherApp.Shown)
+            {
+                try
+                {
+                    Directory.CreateDirectory(GameSession.LogDirectory);
+                    File.WriteAllText(Path.Combine(GameSession.LogDirectory, "launcher-wpf-error.txt"), error.ToString());
+                }
+                catch (Exception logError) when (logError is IOException or UnauthorizedAccessException) { }
+            }
+        }
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        System.Windows.Forms.Application.Run(new MainForm());
         return 0;
     }
 
@@ -80,9 +100,7 @@ internal static class Program
         if (game is null || !OpenXrRuntimes.Valid(runtime)) return 3;
         try
         {
-            var request = new SessionRequest(game, vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
-                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(settings, scan), runtime,
-                scan is null ? DrivingControls.Load(driving) : null);
+            var request = SessionRequests.From(settings, game, vr, runtime, scan, driving);
             var result = GameSession.RunAsync(request, new Progress<string>()).GetAwaiter().GetResult();
             return result.VrProblem is not null ? 2 : result.Crash is not null ? 4 : result.ExitCode;
         }
@@ -109,15 +127,6 @@ internal static class Program
             Console.Error.WriteLine(error.Message);
             return 3;
         }
-    }
-
-    private static Dictionary<string, string> Renderer(LauncherSettings settings, string? scan)
-    {
-        var renderer = settings.RendererEnvironment();
-        if (scan is null) return renderer;
-        renderer.Remove("DIRT1VR_DIRECT_START");
-        renderer["DIRT1VR_DIRECT_SCAN"] = scan;
-        return renderer;
     }
 
     private static int RecoverAll()

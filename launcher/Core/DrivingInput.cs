@@ -185,7 +185,7 @@ internal sealed class DrivingInput : IDisposable
     }
     public static string InputDescription(DrivingBinding binding)
     {
-        if (binding.Keyboard) return new KeysConverter().ConvertToString((Keys)Convert.ToInt32(binding.Input[10..], 16)) ?? binding.Input;
+        if (binding.Keyboard) return Shortcut.KeyName(Convert.ToInt32(binding.Input[10..], 16));
         var direction = binding.Calibration switch { "biDirLower" => " (−)", "biDirUpper" => " (+)", "uniDirNeg" => " (inverted)", _ => "" };
         return binding.Input.Replace("xinput_", "").Replace("di_", "").Replace('_', ' ') + direction;
     }

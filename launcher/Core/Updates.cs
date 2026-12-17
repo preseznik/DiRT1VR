@@ -40,7 +40,8 @@ internal sealed class Updates(HttpClient http)
     public const long MaxInstaller = 512L * 1024 * 1024;
 
     private static string Informational =>
-        typeof(Updates).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        // The launcher exe's version (this library is built into it): the one the installer and releases carry.
+        (Assembly.GetEntryAssembly() ?? typeof(Updates).Assembly).GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
     public static string CurrentVersion => Informational.Split('+')[0];
     // The commit the launcher was built from (the SDK's source revision), or "".
     public static string Commit => Informational.Contains('+') ? Informational.Split('+')[1] is var c && c.Length > 12 ? c[..12] : Informational.Split('+')[1] : "";

@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Windows.Forms;
 namespace DiRT1VR;
 
 // The launcher window: the game folder, VR settings, Launch VR / Launch, and Restore original files.
@@ -49,12 +51,13 @@ internal sealed class MainForm : Form
         ("VR", ["VR runtime", "VR view"]),
         ("HUD & screens", ["Race HUD", "Menu screen", "Seat positions"]),
         ("Controls", ["Controls", "Telemetry"]),
-        ("Setup", ["Profiles", "Logs", "Updates"]),
+        ("Setup", ["Profiles", "Logs", "Updates", "Launcher"]),
     ];
     private readonly List<(Panel Scroll, TableLayoutPanel Stack)> pageViews = [];
     private readonly (Panel Scroll, TableLayoutPanel Stack) simplePage = NewPage();
     private PageTabs tabs = null!;
     private readonly Button help = new() { Text = "Help / About", AutoSize = true };
+    private readonly ComboBox look = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Items = { "Modern (the default)", "Classic (this one)" } };
     private readonly ComboBox profiles = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 260, MaxLength = SettingsProfiles.MaxName };
     private readonly Button profileSave = new() { Text = "Save", AutoSize = true };
     private readonly Button profileLoad = new() { Text = "Load", AutoSize = true };
@@ -103,19 +106,17 @@ internal sealed class MainForm : Form
     {
         layersPanel.Controls.Clear();
         var layers = VrApiLayers.Installed32();
-        layersLabel.Text = layers.Count == 0
-            ? "OpenXR add-ons: none load into 32-bit games."
-            : "OpenXR add-ons that load into DiRT. If VR does not start or the picture is wrong, turn them off for DiRT (\u26A0: known to cause trouble in VR mods):";
+        layersLabel.Text = LauncherState.LayersText(layers.Count);
         foreach (var layer in layers)
         {
             var box = new CheckBox
             {
-                Text = (layer.KnownTrouble || layer.Missing ? "\u26A0 " : "") + $"Off for DiRT: {layer.DisplayName}" + (layer.Missing ? " (DLL missing)" : ""),
+                Text = LauncherState.LayerLabel(layer),
                 AutoSize = true,
                 Checked = settings.DisabledLayers.Contains(layer.Name),
                 Tag = layer.Name,
             };
-            Tip(box, $"{layer.Name}: {layer.Description}\nTicked, DiRT starts with {layer.DisableVariable}=1, so this add-on stays out of DiRT only; other programs keep it.\nManifest: {layer.ManifestPath}");
+            Tip(box, LauncherState.LayerTip(layer));
             box.CheckedChanged += (_, _) =>
             {
                 settings.DisabledLayers.RemoveAll(name => name == layer.Name);
@@ -128,7 +129,7 @@ internal sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = $"DiRT 1 VR {typeof(MainForm).Assembly.GetName().Version?.ToString(3)}";
+        Text = $"{LauncherState.Title} {Updates.CurrentVersion}";
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(560, 420);
         FormBorderStyle = FormBorderStyle.Sizable;
@@ -232,7 +233,7 @@ internal sealed class MainForm : Form
         // Logs
         var logs = Table();
         Span(logs, diagnostics, "Off by default. On, the renderer log also lists the game's scene-render calls and cameras.");
-        Span(logs, new Label { Text = $"The newest {LogCleanup.KeepNewest} sessions' logs always stay; older ones are removed after 30 days.", AutoSize = true });
+        Span(logs, new Label { Text = LauncherState.LogsNote, AutoSize = true });
         Span(logs, openLogs);
         Tip(openLogs, "Opens the newest session's log folder (launcher.log and proxy.log).");
         openLogs.Click += (_, _) => OpenLogs();
@@ -270,7 +271,7 @@ internal sealed class MainForm : Form
         Span(profileTable, profileButtons);
         Span(profileTable, new Label
         {
-            Text = "A profile holds the VR settings: view, HUD, menu screen, controls. The game folder, VR runtime and OpenXR add-ons stay as they are.",
+            Text = LauncherState.ProfileNote,
             AutoSize = true,
         });
         Tip(profileSave, "Saves the current VR settings under the typed name (replacing a profile of that name).");
@@ -285,6 +286,13 @@ internal sealed class MainForm : Form
         profiles.TextChanged += (_, _) => ShowProfileButtons();
         ShowProfiles(null);
 
+        // Launcher: its look, from the next start
+        var lookTable = Table();
+        Row(lookTable, "Look", look, "Modern: the new launcher. Classic: this one. The choice takes effect the next time the launcher opens (DiRT1VR.exe --classic or --modern chooses for one start).");
+        Span(lookTable, new Label { Text = "Takes effect the next time the launcher opens.", AutoSize = true, ForeColor = SystemColors.GrayText });
+        look.SelectedIndex = string.Equals(settings.LauncherUi, "classic", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        look.SelectedIndexChanged += (_, _) => { settings.LauncherUi = look.SelectedIndex == 1 ? "classic" : "modern"; SaveQuietly(); };
+
         // Updates
         updates = new UpdatesPanel(settings, () => folder.Text.Trim(), tips);
         updates.UpdateFound += found => { if (found is not null) status.Text = $"DiRT 1 VR {found.Tag} is available: see Updates."; };
@@ -292,7 +300,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Direct start", directTable), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Direct start", directTable), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -350,7 +358,7 @@ internal sealed class MainForm : Form
         restore.Margin = defaults.Margin = new Padding(6, 6, 0, 6);
         status.ForeColor = Theme.On ? Theme.Light : SystemColors.ControlText;
         var footer = new Footer(status, restore, defaults, launchFlat, launchVr);
-        var masthead = new Masthead("DiRT 1 VR", $"Virtual reality for Colin McRae: DiRT  ·  {Text["DiRT 1 VR ".Length..]}");
+        var masthead = new Masthead(LauncherState.Title, LauncherState.Kicker);
         simpleView.Margin = new Padding(0, 8, 14, 0);
         help.Margin = new Padding(0);
         masthead.Tools.Controls.AddRange([simpleView, help]);
@@ -620,7 +628,7 @@ internal sealed class MainForm : Form
         fovPercent.Value = Math.Clamp(settings.FovPercent, 70, 100);
         rumblePercent.Value = Math.Clamp(settings.RumblePercent, 100, 400);
         msaa.SelectedIndex = settings.Msaa switch { < 0 => 0, 0 or 1 => 1, 2 => 2, _ => 3 };
-        eyeSize.Text = EyeSizeNote();
+        eyeSize.Text = LauncherState.EyeSizeNote();
         ShowPlacement();
         stereoOutside.Checked = settings.StereoOutside;
         fpsDisplay.Checked = settings.FpsDisplay;
@@ -638,36 +646,8 @@ internal sealed class MainForm : Form
         vrKey.Value = new Shortcut(settings.VrKey, settings.VrMods);
         fpsKey.Value = new Shortcut(settings.FpsKey, settings.FpsMods);
         shotKey.Value = new Shortcut(settings.ShotKey, settings.ShotMods);
-        recenterDevice = !string.IsNullOrEmpty(settings.RecenterDevice) && settings.RecenterButton is >= 1 and <= 32
-            ? new DeviceButton(settings.RecenterDevice, settings.RecenterButton) : null;
+        recenterDevice = LauncherState.RecenterDevice(settings);
         ShowButton();
-    }
-
-    // What the last VR session's renderer logged: the headset's recommended eye size and the size drawn.
-    private static string EyeSizeNote()
-    {
-        try
-        {
-            var root = GameSession.LogDirectory;
-            if (!Directory.Exists(root)) return "";
-            foreach (var folder in new DirectoryInfo(root).GetDirectories("*-vr").OrderByDescending(d => d.Name).Take(5))
-            {
-                var log = Path.Combine(folder.FullName, "proxy.log");
-                if (!File.Exists(log)) continue;
-                string? recommended = null, used = null;
-                foreach (var line in File.ReadLines(log).Take(400))
-                {
-                    var r = System.Text.RegularExpressions.Regex.Match(line, @"XR recommended eye size (\d+x\d+)");
-                    if (r.Success) recommended = r.Groups[1].Value;
-                    var u = System.Text.RegularExpressions.Regex.Match(line, @"XR eye size (\d+x\d+)");
-                    if (u.Success) used = u.Groups[1].Value;
-                }
-                if (recommended is null) continue;
-                return $"Last VR session: the headset recommended {recommended} per eye; DiRT drew {used ?? recommended}.";
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        return "";
     }
 
     private void ShowButton()
@@ -679,11 +659,7 @@ internal sealed class MainForm : Form
 
     private void ShowKeyHelp()
     {
-        keyHelp.Text = $"In the game: {panelKey.Value} opens the VR settings panel (seat, race HUD, menu screen; arrows change, Enter saves, " +
-                       $"Esc cancels; what it saves shows up here next time). {recenterKey.Value} recentres" +
-                       (recenterDevice is null ? "" : $" (and {recenterDevice})") + $", {fpsKey.Value} shows the frame rate, {shotKey.Value} takes a 3D screenshot (Pictures\\DiRT 1 VR), {vrKey.Value} switches " +
-                       "the race between 3D and the flat screen. Ctrl + numpad 8/2, 4/6, 9/3 move the seat, and Ctrl + numpad 5 puts it back. " +
-                       "Seats are kept per car.";
+        keyHelp.Text = LauncherState.KeyHelp(panelKey.Value, recenterKey.Value, recenterDevice, fpsKey.Value, shotKey.Value, vrKey.Value);
     }
 
     private async Task CaptureButton()
@@ -756,29 +732,16 @@ internal sealed class MainForm : Form
 
     private void OpenLogs()
     {
-        var root = GameSession.LogDirectory;
-        var newest = Directory.Exists(root) ? new DirectoryInfo(root).GetDirectories().OrderByDescending(d => d.LastWriteTimeUtc).FirstOrDefault() : null;
-        var target = newest?.FullName ?? (Directory.Exists(root) ? root : null);
-        if (target is null)
-        {
-            status.Text = "No logs yet: they are written when the game runs.";
-            return;
-        }
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = false });
+        if (LauncherState.OpenLogs() is { } problem) status.Text = problem;
     }
 
     private void ShowSeats()
     {
         seats.Items.Clear();
-        try
-        {
-            foreach (var seat in SeatPositions.Load().OrderBy(seat => seat.Car == SeatPosition.AllCars ? "" : seat.Car)) seats.Items.Add(seat);
-        }
-        catch (IOException error)
-        {
-            status.Text = "Could not read the seat positions: " + error.Message;
-        }
-        if (seats.Items.Count == 0) seats.Items.Add("(none saved: the game's camera position)");
+        var (list, error) = LauncherState.Seats();
+        foreach (var seat in list) seats.Items.Add(seat);
+        if (error is not null) status.Text = error;
+        if (seats.Items.Count == 0) seats.Items.Add(LauncherState.NoSeats);
         seats.Enabled = seatResetAll.Enabled = seats.Items[0] is SeatPosition;
         seatReset.Enabled = false;
     }
@@ -786,15 +749,7 @@ internal sealed class MainForm : Form
     private void ResetSeats(List<string> cars)
     {
         if (cars.Count == 0) return;
-        try
-        {
-            SeatPositions.Reset(cars);
-            status.Text = cars.Count == 1 ? "Seat reset." : $"{cars.Count} seats reset.";
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            status.Text = "Could not reset the seats: " + error.Message;
-        }
+        status.Text = LauncherState.ResetSeats(cars);
         ShowSeats();
     }
 
@@ -822,78 +777,40 @@ internal sealed class MainForm : Form
         if (dialog.ShowDialog(this) == DialogResult.OK) folder.Text = dialog.SelectedPath;
     }
 
-    private bool known;
-
     private void Check()
     {
-        known = false;
-        var game = folder.Text.Trim();
-        if (!GameInstall.LooksLikeGame(game))
-        {
-            build.Text = "DiRT.exe is not in this folder.";
-        }
-        else
-        {
-            try
-            {
-                var name = GameInstall.KnownBuild(game, out _);
-                known = name is not null;
-                build.Text = known ? $"DiRT {name}: supported." : "This DiRT.exe is not a build DiRT 1 VR knows. It needs version 1.2.0.0 (patch 1.21). Launch works without VR.";
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                build.Text = "Cannot read DiRT.exe: " + error.Message;
-            }
-        }
-        var game0 = GameInstall.LooksLikeGame(game);
-        launchVr.Enabled = known;
-        launchFlat.Enabled = game0;
-        restore.Enabled = game0 && GameSession.Pending(game);
+        var check = LauncherState.Check(folder.Text);
+        build.Text = check.BuildText;
+        launchVr.Enabled = check.Known;
+        launchFlat.Enabled = check.LooksLikeGame;
+        restore.Enabled = check.Pending;
         restore.Visible = restore.Enabled;
-        if (restore.Enabled) status.Text = "An earlier session did not finish. Click Restore original files, or launch again (it restores first).";
+        if (restore.Enabled) status.Text = GameCheck.PendingText;
         ShowTelemetry();
     }
 
     // The game's telemetry setting, shown as the file has it (read when the game folder is checked).
     private void ShowTelemetry()
     {
-        var game = folder.Text.Trim();
-        telemetryRead = GameInstall.LooksLikeGame(game) ? GameSettings.ReadTelemetry(game) : null;
-        var t = telemetryRead ?? new GameTelemetry(false, "127.0.0.1", 20777, 1, 3);
+        telemetryRead = LauncherState.ReadTelemetry(folder.Text);
+        var t = telemetryRead ?? LauncherState.TelemetryDefaults;
         telemetryOn.Checked = t.Enabled;
         telemetryIp.Text = t.Ip;
         telemetryPort.Value = Math.Clamp(t.Port, 1, 65535);
         telemetryData.SelectedIndex = Math.Clamp(t.ExtraData, 0, 3);
         foreach (var control in new Control[] { telemetryOn, telemetryIp, telemetryPort, telemetryData }) control.Enabled = telemetryRead is not null;
-        telemetryNote.Text = telemetryRead is null
-            ? "The game's hardware settings (hardwaresettings\\hardware_settings_config.xml) have no telemetry setting yet: start the game once."
-            : "Saved into the game's own settings when you launch.";
+        telemetryNote.Text = LauncherState.TelemetryNote(telemetryRead is not null);
     }
 
     // Writes the telemetry choice into the game's settings when it changed. A note for the status, or null.
     private string? ApplyTelemetry()
     {
-        if (telemetryRead is null) return null;
-        var wanted = telemetryRead with
-        {
-            Enabled = telemetryOn.Checked, Ip = telemetryIp.Text.Trim(), Port = (int)telemetryPort.Value, ExtraData = Math.Max(0, telemetryData.SelectedIndex),
-        };
-        if (wanted == telemetryRead) return null;
-        if (!wanted.Valid) return $"Telemetry not changed: \"{wanted.Ip}\" is not an IPv4 address.";
-        try
-        {
-            if (!GameSettings.WriteTelemetry(folder.Text.Trim(), wanted)) return "Telemetry not changed: the game's settings file has no telemetry setting.";
-            telemetryRead = wanted;
-            return null;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "Telemetry not changed: " + error.Message; }
+        return LauncherState.ApplyTelemetry(folder.Text, ref telemetryRead, telemetryOn.Checked, telemetryIp.Text, (int)telemetryPort.Value, telemetryData.SelectedIndex);
     }
 
     private void ShowDriving()
     {
-        var driving = DrivingControls.Load();
-        drivingSummary.Text = !driving.Enabled || driving.Bindings.Count == 0 ? "the game's own"
-            : $"{driving.Bindings.Count} binding(s): " + string.Join(", ", driving.Bindings.Select(b => b.Device).Distinct());
+        drivingSummary.Text = LauncherState.DrivingSummary();
     }
 
     private void ShowDirectStart()
@@ -908,9 +825,7 @@ internal sealed class MainForm : Form
         FillDirectStart(dsDiscipline, saved.Length == 5 ? saved : null);
         directStart.Checked = settings.DirectStart && rallyWorld.Count > 0;
         foreach (Control c in new Control[] { directStart, dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps }) c.Enabled = rallyWorld.Count > 0;
-        dsNote.Text = rallyWorld.Count > 0
-            ? $"From your save's lists ({File.GetLastWriteTime(RallyWorld.PathName):d}). Read them again after you unlock more."
-            : "Read your Rally World lists first: they depend on what your save has unlocked.";
+        dsNote.Text = LauncherState.DirectStartNote(rallyWorld.Count);
     }
 
     private static void Fill(ComboBox box, IEnumerable<string> ids, string? select)
@@ -960,18 +875,16 @@ internal sealed class MainForm : Form
         var progress = new Progress<string>(text => status.Text = text);
         try
         {
-            var request = new SessionRequest(settings.GameFolder ?? "", vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
-                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(scan), settings.Runtime, scan ? null : DrivingControls.Load());
-            if (scan) status.Text = "Reading your Rally World lists: DiRT starts, walks its menus and closes (about a minute; keep your hands off the keyboard).";
+            var request = SessionRequests.From(settings, settings.GameFolder ?? "", vr, settings.Runtime, scan ? RallyWorld.PathName : null);
+            if (scan) status.Text = LauncherState.ScanStarted;
             var result = await GameSession.RunAsync(request, progress);
             if (scan)
             {
                 ShowDirectStart();
-                status.Text = rallyWorld.Count > 0 ? $"Read {rallyWorld.Count} disciplines from your Rally World. Pick the race under Direct start." : "Could not read the Rally World lists: see the logs.";
+                status.Text = LauncherState.ScanFinished(rallyWorld.Count);
                 return;
             }
-            status.Text = (result.VrProblem is { } problem ? problem + " " : "") + (result.Crash is { } crash ? crash + " " : "")
-                + (result.VrProblem is null && result.Crash is null ? "Finished. " : "") + "The original files are back.";
+            status.Text = SessionRequests.Outcome(result);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
@@ -991,16 +904,6 @@ internal sealed class MainForm : Form
         }
     }
 
-    private Dictionary<string, string> Renderer(bool scan)
-    {
-        var renderer = settings.RendererEnvironment();
-        if (!scan) return renderer;
-        renderer.Remove("DIRT1VR_DIRECT_START");
-        Directory.CreateDirectory(Path.GetDirectoryName(RallyWorld.PathName)!);
-        renderer["DIRT1VR_DIRECT_SCAN"] = RallyWorld.PathName;
-        return renderer;
-    }
-
     private void ShowPlacement()
     {
         screenDistance.Value = settings.ScreenDistanceCm;
@@ -1015,17 +918,7 @@ internal sealed class MainForm : Form
 
     private void Restore()
     {
-        try
-        {
-            var game = folder.Text.Trim();
-            status.Text = GameSession.Recover(game, out var kept)
-                ? kept.Count == 0 ? "Restored the original files." : string.Join(" ", kept)
-                : "Nothing to restore.";
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            status.Text = error.Message;
-        }
+        status.Text = LauncherState.Restore(folder.Text);
         Check();
     }
 }

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything the launcher does apart from its window: settings, the game session (staging,
+       restore), runtimes, driving controls, updates. Shared by both launcher UIs (Wpf\ and
+       Classic\), so they cannot behave differently. No UI framework here. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>DiRT1VR</RootNamespace>
+    <AssemblyName>DiRT1VR.Core</AssemblyName>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DiRT1VR" />
+  </ItemGroup>
+</Project>

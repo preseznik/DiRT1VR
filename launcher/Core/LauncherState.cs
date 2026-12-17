@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+
+namespace DiRT1VR;
+
+// What the game folder holds, for the launcher's Game section and its buttons.
+internal sealed record GameCheck(bool LooksLikeGame, bool Known, string BuildText, bool Pending)
+{
+    public const string PendingText = "An earlier session did not finish. Click Restore original files, or launch again (it restores first).";
+}
+
+// The launcher's own logic that is not drawing: both UIs (Wpf\ and Classic\) show what these say,
+// so they cannot tell the player different things.
+internal static partial class LauncherState
+{
+    public const string Title = "DiRT 1 VR";
+    public static string Kicker => $"Virtual reality for Colin McRae: DiRT  ·  {Updates.CurrentVersion}";
+
+    public static GameCheck Check(string? game)
+    {
+        game = game?.Trim() ?? "";
+        if (!GameInstall.LooksLikeGame(game)) return new(false, false, "DiRT.exe is not in this folder.", false);
+        var pending = GameSession.Pending(game);
+        try
+        {
+            var name = GameInstall.KnownBuild(game, out _);
+            return new(true, name is not null,
+                name is not null ? $"DiRT {name}: supported." : "This DiRT.exe is not a build DiRT 1 VR knows. It needs version 1.2.0.0 (patch 1.21). Launch works without VR.",
+                pending);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return new(true, false, "Cannot read DiRT.exe: " + error.Message, pending);
+        }
+    }
+
+    // Restore original files: the status line it leaves.
+    public static string Restore(string game)
+    {
+        try
+        {
+            return GameSession.Recover(game.Trim(), out var kept)
+                ? kept.Count == 0 ? "Restored the original files." : string.Join(" ", kept)
+                : "Nothing to restore.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return error.Message; }
+    }
+
+    // What the last VR session's renderer logged: the headset's recommended eye size and the size drawn.
+    public static string EyeSizeNote()
+    {
+        try
+        {
+            var root = GameSession.LogDirectory;
+            if (!Directory.Exists(root)) return "";
+            foreach (var folder in new DirectoryInfo(root).GetDirectories("*-vr").OrderByDescending(d => d.Name).Take(5))
+            {
+                var log = Path.Combine(folder.FullName, "proxy.log");
+                if (!File.Exists(log)) continue;
+                string? recommended = null, used = null;
+                foreach (var line in File.ReadLines(log).Take(400))
+                {
+                    var r = RecommendedSize().Match(line);
+                    if (r.Success) recommended = r.Groups[1].Value;
+                    var u = UsedSize().Match(line);
+                    if (u.Success) used = u.Groups[1].Value;
+                }
+                if (recommended is null) continue;
+                return $"Last VR session: the headset recommended {recommended} per eye; DiRT drew {used ?? recommended}.";
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return "";
+    }
+
+    [GeneratedRegex(@"XR recommended eye size (\d+x\d+)")] private static partial Regex RecommendedSize();
+    [GeneratedRegex(@"XR eye size (\d+x\d+)")] private static partial Regex UsedSize();
+
+    // Open logs: the newest session's log folder in Explorer. A status line when there is none.
+    public static string? OpenLogs()
+    {
+        var root = GameSession.LogDirectory;
+        var newest = Directory.Exists(root) ? new DirectoryInfo(root).GetDirectories().OrderByDescending(d => d.LastWriteTimeUtc).FirstOrDefault() : null;
+        var target = newest?.FullName ?? (Directory.Exists(root) ? root : null);
+        if (target is null) return "No logs yet: they are written when the game runs.";
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = false });
+        return null;
+    }
+
+    public static void OpenUrl(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+
+    public static string KeyHelp(Shortcut panel, Shortcut recenter, DeviceButton? device, Shortcut fps, Shortcut shot, Shortcut vr) =>
+        $"In the game: {panel} opens the VR settings panel (seat, race HUD, menu screen; arrows change, Enter saves, " +
+        $"Esc cancels; what it saves shows up here next time). {recenter} recentres" +
+        (device is null ? "" : $" (and {device})") + $", {fps} shows the frame rate, {shot} takes a 3D screenshot (Pictures\\DiRT 1 VR), {vr} switches " +
+        "the race between 3D and the flat screen. Ctrl + numpad 8/2, 4/6, 9/3 move the seat, and Ctrl + numpad 5 puts it back. " +
+        "Seats are kept per car.";
+
+    public static DeviceButton? RecenterDevice(LauncherSettings settings) =>
+        !string.IsNullOrEmpty(settings.RecenterDevice) && settings.RecenterButton is >= 1 and <= 32 ? new DeviceButton(settings.RecenterDevice, settings.RecenterButton) : null;
+
+    public static string DrivingSummary()
+    {
+        var driving = DrivingControls.Load();
+        return !driving.Enabled || driving.Bindings.Count == 0 ? "the game's own"
+            : $"{driving.Bindings.Count} binding(s): " + string.Join(", ", driving.Bindings.Select(b => b.Device).Distinct());
+    }
+
+    public static string DirectStartNote(int disciplines) => disciplines > 0
+        ? $"From your save's lists ({File.GetLastWriteTime(RallyWorld.PathName):d}). Read them again after you unlock more."
+        : "Read your Rally World lists first: they depend on what your save has unlocked.";
+
+    public const string ScanStarted = "Reading your Rally World lists: DiRT starts, walks its menus and closes (about a minute; keep your hands off the keyboard).";
+    public static string ScanFinished(int disciplines) => disciplines > 0
+        ? $"Read {disciplines} disciplines from your Rally World. Pick the race under Direct start." : "Could not read the Rally World lists: see the logs.";
+
+    // Seat positions saved in the game, for the list (none: one line saying so). Error: a status line.
+    public static (List<SeatPosition> Seats, string? Error) Seats()
+    {
+        try { return (SeatPositions.Load().OrderBy(seat => seat.Car == SeatPosition.AllCars ? "" : seat.Car).ToList(), null); }
+        catch (IOException error) { return ([], "Could not read the seat positions: " + error.Message); }
+    }
+    public const string NoSeats = "(none saved: the game's camera position)";
+
+    public static string ResetSeats(IReadOnlyCollection<string> cars)
+    {
+        try
+        {
+            SeatPositions.Reset(cars.ToList());
+            return cars.Count == 1 ? "Seat reset." : $"{cars.Count} seats reset.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "Could not reset the seats: " + error.Message; }
+    }
+
+    // The game's telemetry setting as its file has it, or null when the file has none (or no game).
+    public static GameTelemetry? ReadTelemetry(string? game) => GameInstall.LooksLikeGame(game) ? GameSettings.ReadTelemetry(game!.Trim()) : null;
+    public static readonly GameTelemetry TelemetryDefaults = new(false, "127.0.0.1", 20777, 1, 3);
+    public static string TelemetryNote(bool read) => read
+        ? "Saved into the game's own settings when you launch."
+        : "The game's hardware settings (hardwaresettings\\hardware_settings_config.xml) have no telemetry setting yet: start the game once.";
+
+    // Writes the telemetry choice into the game's settings when it changed: null when fine (read
+    // becomes what was written), else the status line why not.
+    public static string? ApplyTelemetry(string game, ref GameTelemetry? read, bool enabled, string ip, int port, int extraData)
+    {
+        if (read is null) return null;
+        var wanted = read with { Enabled = enabled, Ip = ip.Trim(), Port = port, ExtraData = Math.Max(0, extraData) };
+        if (wanted == read) return null;
+        if (!wanted.Valid) return $"Telemetry not changed: \"{wanted.Ip}\" is not an IPv4 address (or the port is not 1-65535).";
+        try
+        {
+            if (!GameSettings.WriteTelemetry(game.Trim(), wanted)) return "Telemetry not changed: the game's settings file has no telemetry setting.";
+            read = wanted;
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "Telemetry not changed: " + error.Message; }
+    }
+
+    public const string ProfileNote = "A profile holds the VR settings: view, HUD, menu screen, controls. The game folder, VR runtime and OpenXR add-ons stay as they are.";
+    public static string LogsNote => $"The newest {LogCleanup.KeepNewest} sessions' logs always stay; older ones are removed after 30 days.";
+
+    // The OpenXR add-ons line above their list.
+    public static string LayersText(int count) => count == 0
+        ? "OpenXR add-ons: none load into 32-bit games."
+        : "OpenXR add-ons that load into DiRT. If VR does not start or the picture is wrong, turn them off for DiRT (⚠: known to cause trouble in VR mods):";
+    public static string LayerLabel(VrApiLayer layer) =>
+        (layer.KnownTrouble || layer.Missing ? "⚠ " : "") + $"Off for DiRT: {layer.DisplayName}" + (layer.Missing ? " (DLL missing)" : "");
+    public static string LayerTip(VrApiLayer layer) =>
+        $"{layer.Name}: {layer.Description}\nTicked, DiRT starts with {layer.DisableVariable}=1, so this add-on stays out of DiRT only; other programs keep it.\nManifest: {layer.ManifestPath}";
+
+    // The launcher's look: "modern" (WPF, the default) or "classic" (WinForms), at the next start.
+    public static bool Classic(LauncherSettings settings, string[] args) =>
+        args.Contains("--classic") || !args.Contains("--modern") && string.Equals(settings.LauncherUi, "classic", StringComparison.OrdinalIgnoreCase);
+}

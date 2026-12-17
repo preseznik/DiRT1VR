@@ -84,6 +84,7 @@ internal sealed class LauncherSettings
     public List<string> CollapsedSections { get; set; } = [];
     public int LauncherPage { get; set; } // the page (tab) shown last
     public bool CheckUpdatesAtStartup { get; set; } = true;
+    public string LauncherUi { get; set; } = "modern"; // "modern" (WPF) or "classic" (WinForms): the launcher's look from its next start
     public bool ExperimentalUpdates { get; set; }
     public string? LastVersion { get; set; } // the launcher version that last ran: What's new after an update
 
