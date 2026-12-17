@@ -11,6 +11,8 @@ internal static class Program
         // DiRT1VR.exe --recover-all: puts back what any unfinished session left in a game folder
         // (used by the uninstaller). Exit code 0 when nothing is left pending.
         if (args.Length > 0 && args[0] == "--recover-all") return RecoverAll();
+        // DiRT1VR.exe --guard ...: started by a session (GameSession.StartGuard), never by hand.
+        if (args.Length > 0 && args[0] == "--guard") return GameSession.Guard(args[1..]);
         // DiRT1VR.exe --runtimes <file>: writes what each VR runtime choice would use (support and tests).
         if (args.Length == 2 && args[0] == "--runtimes")
         {

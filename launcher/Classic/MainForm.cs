@@ -452,8 +452,17 @@ internal sealed class MainForm : Form
             }
             await updates.Start();
         };
-        FormClosing += (_, _) =>
+        FormClosing += (_, e) =>
         {
+            // During a session the launcher stays (hidden) until DiRT exits and the game folder is
+            // put back, then closes by itself.
+            if (sessionRunning && !closeAfterSession)
+            {
+                e.Cancel = true;
+                closeAfterSession = true;
+                Hide();
+                return;
+            }
             if (WindowState == FormWindowState.Normal)
             {
                 settings.WindowWidth = Width;
@@ -962,6 +971,8 @@ internal sealed class MainForm : Form
         if (rallyWorld.Count > 0) settings.DirectStart = directStart.Checked;
     }
 
+    private bool sessionRunning, closeAfterSession;
+
     private async Task Launch(bool vr, bool scan = false)
     {
         Collect();
@@ -972,6 +983,7 @@ internal sealed class MainForm : Form
             return;
         }
         launchVr.Enabled = launchFlat.Enabled = restore.Enabled = dsScan.Enabled = false;
+        sessionRunning = true;
         var progress = new Progress<string>(text => status.Text = text);
         try
         {
@@ -996,6 +1008,8 @@ internal sealed class MainForm : Form
             Check();
             // The race may have unlocked more, or DiRT made its first save.
             if (!scan) { ShowDirectStart(); ShowGameProfiles(null); }
+            sessionRunning = false;
+            if (closeAfterSession) BeginInvoke(Close);
         }
     }
 

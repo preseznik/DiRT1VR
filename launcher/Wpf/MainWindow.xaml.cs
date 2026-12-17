@@ -9,6 +9,8 @@ internal sealed partial class MainWindow : LauncherWindow, ILauncherView
 {
     private readonly MainViewModel model = new();
 
+    private bool closeAfterSession;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -30,8 +32,18 @@ internal sealed partial class MainWindow : LauncherWindow, ILauncherView
             }
             await model.Updates.Start();
         };
-        Closing += (_, _) =>
+        Closing += (_, e) =>
         {
+            // During a session the launcher stays (hidden) until DiRT exits and the game folder is
+            // put back, then closes by itself.
+            if (model.SessionRunning && !closeAfterSession)
+            {
+                e.Cancel = true;
+                closeAfterSession = true;
+                Hide();
+                model.SessionEnded += () => Dispatcher.BeginInvoke(Close);
+                return;
+            }
             if (WindowState == WindowState.Normal)
             {
                 // Kept in pixels, as the Classic launcher keeps them.

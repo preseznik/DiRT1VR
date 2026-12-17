@@ -10,6 +10,11 @@
   or none, in Controls), D-pad or left stick chooses and changes (hold to go faster), A saves, B
   cancels, X or Y puts a setting back to its default. The game does not see the panel button, nor
   the panel's buttons and left stick while it is open. Up/Down also repeat when held.
+- The game folder is always put back when DiRT exits, even if the launcher was closed first. Closing
+  the launcher during a session now hides it until DiRT exits and the files are back; and a small
+  restore guard (DiRT1VR.exe --guard, no window) puts them back itself if the launcher was killed or
+  crashed. Before, closing the launcher mid-session left d3d9.dll, the 4 GB patch and the session's
+  controller map in the game folder until the next launch or Restore original files.
 
 ## 0.2.0
 

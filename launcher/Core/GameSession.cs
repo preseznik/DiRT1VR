@@ -204,6 +204,7 @@ internal static class GameSession
             status.Report("DiRT is running. Quit the game as usual to finish.");
             using var process = Process.Start(start) ?? throw new IOException("DiRT did not start.");
             Note($"Started DiRT.exe, process {process.Id}.");
+            StartGuard(process.Id, game, journal.StartedUtc, logFolder, Note);
             await process.WaitForExitAsync();
             Note($"DiRT exited with code {process.ExitCode}.");
             var problem = request.Vr ? VrProblem(Path.Combine(logFolder, "proxy.log"), request.Runtime, request.Renderer) : null;
@@ -221,6 +222,70 @@ internal static class GameSession
             foreach (var line in notes.Concat(kept)) Note(line);
             if (kept.Count == 0) SessionJournal.Delete(game);
             Note("Restored the original files.");
+        }
+    }
+
+    // A second, windowless DiRT1VR.exe (--guard) that outlives the launcher: when DiRT has exited
+    // and this launcher is gone (closed, killed, crashed) without putting the game folder back, the
+    // guard does it, so DiRT is never left with the session's files. While the launcher runs, the
+    // launcher restores as before and the guard only waits.
+    private static void StartGuard(int gamePid, string game, DateTime started, string logFolder, Action<string> note)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe is null || !Path.GetFileName(exe).Equals("DiRT1VR.exe", StringComparison.OrdinalIgnoreCase)) return; // tests host Core elsewhere
+            var start = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var argument in new[] { "--guard", gamePid.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                         Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), game,
+                         started.ToString("O", System.Globalization.CultureInfo.InvariantCulture), logFolder })
+                start.ArgumentList.Add(argument);
+            using var guard = Process.Start(start);
+            note($"Restore guard started (process {guard?.Id}): it puts the files back if the launcher closes before DiRT does.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            note("Restore guard not started: " + error.Message);
+        }
+    }
+
+    // DiRT1VR.exe --guard <DiRT pid> <launcher pid> <game> <session start, round-trip UTC> <log folder>.
+    // Exit code 0: nothing left to do or restored; 3: could not restore (the launcher's Restore
+    // original files button, or its next launch, still can).
+    public static int Guard(string[] args)
+    {
+        if (args.Length != 5 || !int.TryParse(args[0], out var gamePid) || !int.TryParse(args[1], out var launcherPid)) return 3;
+        var game = args[2];
+        var logFolder = args[4];
+        if (!DateTime.TryParse(args[3], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var started)) return 3;
+        void Note(string text)
+        {
+            try { File.AppendAllText(Path.Combine(logFolder, "launcher.log"), $"{DateTime.Now:HH:mm:ss.fff} {text}{Environment.NewLine}"); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+        bool Ours() => SessionJournal.Load(game) is { } journal && journal.StartedUtc == started; // not a later session's
+        static Process? Open(int pid)
+        {
+            try { return Process.GetProcessById(pid); }
+            catch (ArgumentException) { return null; } // already gone
+        }
+        using (var dirt = Open(gamePid)) dirt?.WaitForExit();
+        using (var launcher = Open(launcherPid))
+            while (launcher is { HasExited: false } && Ours()) Thread.Sleep(1000); // the launcher restores itself
+        if (!Ours()) return 0;
+        for (var i = 0; i < 50 && GameInstall.IsRunning(game); ++i) Thread.Sleep(200); // a second DiRT process for a moment
+        try
+        {
+            Note($"DiRT exited after the launcher closed; the restore guard puts the original files back.");
+            if (!Recover(game, out var kept)) return 0;
+            foreach (var line in kept) Note("  " + line);
+            Note(kept.Count == 0 ? "Restored the original files." : "Some files were kept (see above); Restore original files in the launcher shows them.");
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Note("The restore guard could not put the files back: " + error.Message + " Open the launcher and use Restore original files.");
+            return 3;
         }
     }
 

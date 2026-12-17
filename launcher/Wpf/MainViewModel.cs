@@ -619,6 +619,9 @@ internal sealed class MainViewModel : ObservableObject
 
     private string? launchError; // why the last launch did not start, or null
 
+    public bool SessionRunning { get; private set; }
+    public event Action? SessionEnded;
+
     private async Task Launch(bool vr, bool scan = false)
     {
         s.GameFolder = GameFolder.Trim();
@@ -631,7 +634,7 @@ internal sealed class MainViewModel : ObservableObject
             Status = launchError = telemetryProblem;
             return;
         }
-        Busy = true;
+        Busy = SessionRunning = true;
         var progress = new Progress<string>(text => Status = text);
         try
         {
@@ -656,6 +659,8 @@ internal sealed class MainViewModel : ObservableObject
             Recheck();
             // The race may have unlocked more, or DiRT made its first save.
             if (!scan) { LoadDirectStart(); ShowGameProfiles(null); }
+            SessionRunning = false;
+            SessionEnded?.Invoke();
         }
     }
 }
