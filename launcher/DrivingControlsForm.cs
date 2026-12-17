@@ -74,6 +74,7 @@ internal sealed class DrivingControlsForm : Form
         device.SelectedIndexChanged += (_, _) => { Stop(); ShowBindings(); };
         enabled.Checked = controls.Enabled;
         FormClosed += (_, _) => { poll.Dispose(); input?.Dispose(); };
+        if (Theme.On) { BackColor = Theme.Paper; Theme.Apply(this); save.Tag = "primary"; Theme.Apply(save); }
     }
 
     public DrivingControls Result => controls;

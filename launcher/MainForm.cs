@@ -42,6 +42,18 @@ internal sealed class MainForm : Form
     private readonly Button openLogs = new() { Text = "Open logs", AutoSize = true };
     private readonly ToolTip tips = new() { AutoPopDelay = 20000 };
     private readonly List<Section> sections = [];
+    // The pages (tabs) and the sections on each; the simple view is the last, without a tab.
+    private static readonly (string Title, string[] Sections)[] Pages =
+    [
+        ("Drive", ["Game", "Direct start"]),
+        ("VR", ["VR runtime", "VR view"]),
+        ("HUD & screens", ["Race HUD", "Menu screen", "Seat positions"]),
+        ("Controls", ["Controls", "Telemetry"]),
+        ("Setup", ["Profiles", "Logs", "Updates"]),
+    ];
+    private readonly List<(Panel Scroll, TableLayoutPanel Stack)> pageViews = [];
+    private readonly (Panel Scroll, TableLayoutPanel Stack) simplePage = NewPage();
+    private PageTabs tabs = null!;
     private readonly Button help = new() { Text = "Help / About", AutoSize = true };
     private readonly ComboBox profiles = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 260, MaxLength = SettingsProfiles.MaxName };
     private readonly Button profileSave = new() { Text = "Save", AutoSize = true };
@@ -277,11 +289,6 @@ internal sealed class MainForm : Form
         updates = new UpdatesPanel(settings, () => folder.Text.Trim(), tips);
         updates.UpdateFound += found => { if (found is not null) status.Text = $"DiRT 1 VR {found.Tag} is available: see Updates."; };
 
-        var stack = new TableLayoutPanel
-        {
-            ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, Padding = new Padding(12, 4, 12, 4),
-        };
-        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
@@ -297,13 +304,15 @@ internal sealed class MainForm : Form
                 SaveQuietly();
             };
             sections.Add(section);
-            stack.Controls.Add(section);
+            Theme.Apply(section);
         }
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-        scroll.Controls.Add(stack);
 
-        var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
-        buttons.Controls.AddRange([launchVr, launchFlat, restore, defaults, help, simpleView]);
+        // Pages, as rFactor1VR's launcher: what you do first (Drive), then the headset, what you see,
+        // what you hold, and the launcher's own housekeeping. The simple view is one page of its own.
+        foreach (var _ in Pages) pageViews.Add(NewPage());
+        tabs = new PageTabs(Pages.Select(p => p.Title));
+        tabs.Selected += ShowPage;
+
         Tip(simpleView, "Only the game folder, VR runtime, VR resolution, HUD distance and Launch. Untick for every setting.");
         simpleControls.UnionWith([folder, browse, build, runtime, runtimeBrowse, runtimeSummary, eyePercent, eyeSize, hudDistance]);
         simpleView.Checked = settings.SimpleView;
@@ -313,7 +322,7 @@ internal sealed class MainForm : Form
             ShowSimple();
             SaveQuietly();
         };
-        Tip(help, "Instructions, keys, What's new, version and links.");
+        Tip(help, "Instructions, keys, What's new, version and links (F1).");
         help.Click += (_, _) =>
         {
             using var about = new AboutForm();
@@ -322,22 +331,48 @@ internal sealed class MainForm : Form
         Tip(launchVr, "Starts DiRT in the headset. The original files are put back when it ends.");
         Tip(launchFlat, "Starts DiRT on the monitor, without VR.");
         Tip(restore, "Puts the original game files back after a crash or a power cut.");
-        Tip(defaults, "Every VR setting above back to its default (not the game folder or the runtime).");
+        Tip(defaults, "Every VR setting back to its default (not the game folder or the runtime).");
         launchVr.Click += async (_, _) => await Launch(vr: true);
         launchFlat.Click += async (_, _) => await Launch(vr: false);
         restore.Click += (_, _) => Restore();
         defaults.Click += (_, _) => RestoreDefaults();
-        status.Dock = DockStyle.Fill;
-        status.Padding = new Padding(0, 4, 0, 4);
-        var bottom = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(12, 4, 12, 8) };
-        bottom.Controls.Add(buttons, 0, 0);
-        bottom.Controls.Add(status, 0, 1);
+        launchVr.Tag = "primary";
+        launchVr.Font = Theme.Display(15);
+        launchFlat.Font = Theme.Display(13);
+        launchVr.Text = "LAUNCH VR";
+        launchFlat.Text = "LAUNCH";
+        launchVr.Padding = new Padding(18, 4, 18, 4);
+        launchFlat.Padding = new Padding(12, 4, 12, 4);
+        launchVr.Margin = new Padding(10, 0, 0, 0);
+        launchFlat.Margin = new Padding(10, 0, 0, 0);
+        launchVr.AccessibleName = "Launch VR";
+        launchFlat.AccessibleName = "Launch on the monitor";
+        restore.Margin = defaults.Margin = new Padding(6, 6, 0, 6);
+        status.ForeColor = Theme.On ? Theme.Light : SystemColors.ControlText;
+        var footer = new Footer(status, restore, defaults, launchFlat, launchVr);
+        var masthead = new Masthead("DiRT 1 VR", $"Virtual reality for Colin McRae: DiRT  ·  {Text["DiRT 1 VR ".Length..]}");
+        simpleView.Margin = new Padding(0, 8, 14, 0);
+        help.Margin = new Padding(0);
+        masthead.Tools.Controls.AddRange([simpleView, help]);
 
-        Controls.Add(scroll);
-        Controls.Add(bottom);
-        // Labels wrap at the window's width.
-        scroll.Resize += (_, _) => FitWidth(scroll, stack);
-        Load += (_, _) => FitWidth(scroll, stack);
+        foreach (var (scroll, _) in pageViews.Append(simplePage)) Controls.Add(scroll);
+        Controls.Add(tabs);
+        Controls.Add(masthead);
+        Controls.Add(footer);
+        BackColor = Theme.On ? Theme.Paper : SystemColors.Control;
+        Font = Theme.On ? Theme.Body(10f) : Font;
+        Theme.Apply(this);
+        footer.Resize += (_, _) => status.MaximumSize = new Size(Math.Max(200, footer.ClientSize.Width - footer.GetColumnWidths()[1] - Theme.Px(this, 60)), 0);
+        KeyPreview = true;
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.F1) { e.Handled = true; help.PerformClick(); }
+            else if (e.Control && e.KeyCode is >= Keys.D1 and <= Keys.D9 && !simpleView.Checked) { e.Handled = true; tabs.Select(e.KeyCode - Keys.D1); tabs.FocusCurrent(); }
+            else if (e.Control && e.KeyCode == Keys.Tab && !simpleView.Checked) { e.Handled = true; tabs.Select((tabs.Current + (e.Shift ? tabs.Count - 1 : 1)) % tabs.Count); tabs.FocusCurrent(); }
+        };
+        Load += (_, _) => { foreach (var (scroll, stack) in pageViews.Append(simplePage)) FitWidth(scroll, stack); };
+        // The keyboard starts on the page tabs (arrows change the page), or on the game folder in the simple view.
+        Shown += (_, _) => { if (simpleView.Checked) folder.Focus(); else tabs.FocusCurrent(); };
         Shown += async (_, _) =>
         {
             // What's new, once after an update.
@@ -383,14 +418,48 @@ internal sealed class MainForm : Form
 
     // The simple view hides the other sections, the other rows of the kept ones, and the buttons
     // besides Launch. A section stays as collapsed as it was.
+    private static (Panel Scroll, TableLayoutPanel Stack) NewPage()
+    {
+        var stack = new TableLayoutPanel
+        {
+            ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, Padding = new Padding(20, 4, 20, 16),
+        };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Visible = false };
+        scroll.Controls.Add(stack);
+        scroll.Resize += (_, _) => FitWidth(scroll, stack);
+        return (scroll, stack);
+    }
+
+    private void ShowPage(int index)
+    {
+        if (simpleView.Checked || index < 0 || index >= pageViews.Count) return;
+        SuspendLayout();
+        for (var i = 0; i < pageViews.Count; ++i) pageViews[i].Scroll.Visible = i == index;
+        simplePage.Scroll.Visible = false;
+        FitWidth(pageViews[index].Scroll, pageViews[index].Stack);
+        ResumeLayout(true);
+        if (settings.LauncherPage != index) { settings.LauncherPage = index; SaveQuietly(); }
+    }
+
     private void ShowSimple()
     {
         var simple = simpleView.Checked;
         SuspendLayout();
+        // The sections go to their pages, or the simple view's kept ones to its page.
+        foreach (var (_, stack) in pageViews.Append(simplePage)) stack.Controls.Clear();
+        if (simple)
+        {
+            foreach (var section in sections.Where(s => SimpleSections.Contains(s.Title))) simplePage.Stack.Controls.Add(section);
+        }
+        else
+        {
+            for (var i = 0; i < Pages.Length; ++i)
+                foreach (var title in Pages[i].Sections) pageViews[i].Stack.Controls.Add(sections.First(s => s.Title == title));
+        }
         foreach (var section in sections)
         {
             var keep = SimpleSections.Contains(section.Title);
-            section.Visible = !simple || keep;
             if (!keep || section.Body is not TableLayoutPanel table) continue;
             foreach (Control child in table.Controls)
             {
@@ -401,7 +470,21 @@ internal sealed class MainForm : Form
         // A runtime with OpenXR add-ons still shows them: they can keep VR from starting.
         if (simple) layersLabel.Visible = layersPanel.Visible = layersPanel.Controls.Count > 0;
         runtimeBrowse.Visible = SelectedRuntime == OpenXrRuntimes.Other; // as ShowRuntime has it
-        restore.Visible = defaults.Visible = !simple;
+        defaults.Visible = !simple;
+        restore.Visible = restore.Enabled; // only when an earlier session left files to put back
+        tabs.Visible = !simple;
+        if (simple)
+        {
+            foreach (var (scroll, _) in pageViews) scroll.Visible = false;
+            simplePage.Scroll.Visible = true;
+            FitWidth(simplePage.Scroll, simplePage.Stack);
+        }
+        else
+        {
+            var page = Math.Clamp(tabs.Current >= 0 ? tabs.Current : settings.LauncherPage, 0, pageViews.Count - 1);
+            if (tabs.Current != page) tabs.Select(page); // ShowPage through the tab
+            else ShowPage(page);
+        }
         ResumeLayout(true);
     }
 
@@ -766,6 +849,7 @@ internal sealed class MainForm : Form
         launchVr.Enabled = known;
         launchFlat.Enabled = game0;
         restore.Enabled = game0 && GameSession.Pending(game);
+        restore.Visible = restore.Enabled;
         if (restore.Enabled) status.Text = "An earlier session did not finish. Click Restore original files, or launch again (it restores first).";
         ShowTelemetry();
     }

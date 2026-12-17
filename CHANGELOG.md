@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New launcher look and layout: five pages (Drive, VR, HUD & screens, Controls, Setup) under
+  numbered tabs, with Launch VR, Launch and the status always at the bottom; Simple view is one page
+  of its own. Poster-style colours (cream, ink, red; after the "Constructivism" style of
+  jbl2024/interfaces), heavier headings and buttons. Ctrl+1..5 / Ctrl+Tab change the page, F1 opens
+  Help. Windows high contrast keeps the system colours. Restore original files shows only when an
+  earlier session left files to put back.
 - Driving controls (launcher, Controls → Set up…): bind a wheel, pedals, shifter, Xbox controller
   or keys to DiRT's driving actions, one by one or with a wizard. Each launch writes them into
   DiRT's controller maps (over the game's own map for that device, so actions you leave alone

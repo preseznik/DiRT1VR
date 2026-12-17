@@ -40,6 +40,7 @@ internal sealed class AboutForm : Form
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
+        Load += (_, _) => { if (Theme.On) { BackColor = Theme.Paper; Theme.Apply(this); } };
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
         var about = new TabPage("About") { Padding = new Padding(16), AutoScroll = true };

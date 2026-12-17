@@ -82,6 +82,7 @@ internal sealed class LauncherSettings
     public int WindowWidth { get; set; }
     public int WindowHeight { get; set; }
     public List<string> CollapsedSections { get; set; } = [];
+    public int LauncherPage { get; set; } // the page (tab) shown last
     public bool CheckUpdatesAtStartup { get; set; } = true;
     public bool ExperimentalUpdates { get; set; }
     public string? LastVersion { get; set; } // the launcher version that last ran: What's new after an update

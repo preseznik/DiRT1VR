@@ -10,8 +10,10 @@ internal sealed class Section : TableLayoutPanel
     private readonly Button header = new()
     {
         AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft,
-        UseMnemonic = false, Margin = new Padding(0, 6, 0, 2),
+        UseMnemonic = false, Margin = new Padding(0, 14, 0, 0), Tag = "section",
     };
+    // The heading's rule: 3 px of ink under it, as the style's section titles.
+    private readonly Panel rule = new() { Height = 3, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), Tag = "painted" };
     private bool collapsed;
 
     public Section(string title, Control body)
@@ -23,12 +25,22 @@ internal sealed class Section : TableLayoutPanel
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Margin = new Padding(0);
         header.FlatAppearance.BorderSize = 0;
-        header.Font = new Font(header.Font, FontStyle.Bold);
+        header.Font = Theme.On ? Theme.Body(11f, FontStyle.Bold) : new Font(header.Font, FontStyle.Bold);
+        if (Theme.On)
+        {
+            header.BackColor = Theme.Paper;
+            header.ForeColor = Theme.Ink;
+            header.FlatAppearance.MouseOverBackColor = Theme.Hover;
+            header.FlatAppearance.MouseDownBackColor = Theme.Light;
+            header.FlatAppearance.BorderColor = Theme.Paper;
+        }
+        rule.BackColor = Theme.On ? Theme.Ink : SystemColors.ControlDark;
         header.AccessibleName = title;
         header.Click += (_, _) => Collapsed = !Collapsed;
-        body.Margin = new Padding(16, 0, 0, 4);
+        body.Margin = new Padding(4, 0, 0, 6);
         Controls.Add(header, 0, 0);
-        Controls.Add(body, 0, 1);
+        Controls.Add(rule, 0, 1);
+        Controls.Add(body, 0, 2);
         UpdateHeader();
     }
 
@@ -52,7 +64,7 @@ internal sealed class Section : TableLayoutPanel
 
     private void UpdateHeader()
     {
-        header.Text = (collapsed ? "▸ " : "▾ ") + Title;
+        header.Text = (collapsed ? "▸  " : "▾  ") + Title.ToUpperInvariant();
         header.AccessibleDescription = collapsed ? "Collapsed section; press to expand" : "Expanded section; press to collapse";
     }
 }

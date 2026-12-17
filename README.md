@@ -76,6 +76,10 @@ The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has
 **Restore defaults** puts the VR settings back. **Simple view** (next to Launch) shows only the
 game folder, VR runtime, VR resolution and HUD distance.
 
+The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Direct start), **VR** (VR runtime,
+VR view), **HUD & screens** (Race HUD, Menu screen, Seat positions), **Controls** (Controls,
+Telemetry) and **Setup** (Profiles, Logs, Updates). Launch VR and Launch are always at the bottom.
+
 | Section | Settings |
 | --- | --- |
 | Game | Game folder (every install found is in its list), Large Address Aware in VR |
