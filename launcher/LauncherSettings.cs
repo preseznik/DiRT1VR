@@ -64,6 +64,7 @@ internal sealed class LauncherSettings
     }
     public bool LargeAddressAware { get; set; } = true;
     public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
+    public bool SimpleView { get; set; } // the launcher shows only the game folder, runtime, resolution, HUD distance and Launch
     public string Runtime { get; set; } = OpenXrRuntimes.Default;
     public string? OtherRuntimeManifest { get; set; }
     public int WindowWidth { get; set; }
@@ -74,39 +75,42 @@ internal sealed class LauncherSettings
     public string? LastVersion { get; set; } // the launcher version that last ran: What's new after an update
 
     // Back to the defaults of every VR setting (not the game folder, the runtime or the window).
-    public void RestoreDefaults()
+    public void RestoreDefaults() => CopyVrSettings(new LauncherSettings());
+
+    // The VR settings a settings profile holds: everything but the game folder, the runtime, the
+    // OpenXR add-ons, the window and the update choices (those belong to this PC).
+    public void CopyVrSettings(LauncherSettings from)
     {
-        var defaults = new LauncherSettings();
-        EyePercent = defaults.EyePercent;
-        ScreenDistanceCm = defaults.ScreenDistanceCm;
-        ScreenWidthCm = defaults.ScreenWidthCm;
-        ScreenHeightCm = defaults.ScreenHeightCm;
-        ScreenCurvePercent = defaults.ScreenCurvePercent;
-        ScreenFollow = defaults.ScreenFollow;
-        Msaa = defaults.Msaa;
-        FovPercent = defaults.FovPercent;
-        HudDistanceCm = defaults.HudDistanceCm;
-        HudWidthCm = defaults.HudWidthCm;
-        HudHeightCm = defaults.HudHeightCm;
-        StereoOutside = defaults.StereoOutside;
-        CockpitStart = defaults.CockpitStart;
-        StartView = defaults.StartView;
-        SteadyCockpit = defaults.SteadyCockpit;
-        FpsDisplay = defaults.FpsDisplay;
-        LevelHorizon = defaults.LevelHorizon;
-        Mirror = defaults.Mirror;
-        Diagnostics = defaults.Diagnostics;
-        RecenterKey = defaults.RecenterKey;
-        RecenterMods = defaults.RecenterMods;
-        PanelKey = defaults.PanelKey;
-        VrKey = defaults.VrKey;
-        VrMods = defaults.VrMods;
-        FpsKey = defaults.FpsKey;
-        FpsMods = defaults.FpsMods;
-        RecenterDevice = defaults.RecenterDevice;
-        RecenterButton = defaults.RecenterButton;
-        LargeAddressAware = defaults.LargeAddressAware;
-        SkipIntro = defaults.SkipIntro;
+        EyePercent = from.EyePercent;
+        ScreenDistanceCm = from.ScreenDistanceCm;
+        ScreenWidthCm = from.ScreenWidthCm;
+        ScreenHeightCm = from.ScreenHeightCm;
+        ScreenCurvePercent = from.ScreenCurvePercent;
+        ScreenFollow = from.ScreenFollow;
+        Msaa = from.Msaa;
+        FovPercent = from.FovPercent;
+        HudDistanceCm = from.HudDistanceCm;
+        HudWidthCm = from.HudWidthCm;
+        HudHeightCm = from.HudHeightCm;
+        StereoOutside = from.StereoOutside;
+        CockpitStart = from.CockpitStart;
+        StartView = from.StartView;
+        SteadyCockpit = from.SteadyCockpit;
+        FpsDisplay = from.FpsDisplay;
+        LevelHorizon = from.LevelHorizon;
+        Mirror = from.Mirror;
+        Diagnostics = from.Diagnostics;
+        RecenterKey = from.RecenterKey;
+        RecenterMods = from.RecenterMods;
+        PanelKey = from.PanelKey;
+        VrKey = from.VrKey;
+        VrMods = from.VrMods;
+        FpsKey = from.FpsKey;
+        FpsMods = from.FpsMods;
+        RecenterDevice = from.RecenterDevice;
+        RecenterButton = from.RecenterButton;
+        LargeAddressAware = from.LargeAddressAware;
+        SkipIntro = from.SkipIntro;
     }
 
     private static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "settings.json");

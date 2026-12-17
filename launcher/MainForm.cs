@@ -42,6 +42,17 @@ internal sealed class MainForm : Form
     private readonly ToolTip tips = new() { AutoPopDelay = 20000 };
     private readonly List<Section> sections = [];
     private readonly Button help = new() { Text = "Help / About", AutoSize = true };
+    private readonly ComboBox profiles = new() { DropDownStyle = ComboBoxStyle.DropDown, Width = 260, MaxLength = SettingsProfiles.MaxName };
+    private readonly Button profileSave = new() { Text = "Save", AutoSize = true };
+    private readonly Button profileLoad = new() { Text = "Load", AutoSize = true };
+    private readonly Button profileDelete = new() { Text = "Delete", AutoSize = true };
+    private readonly Button profileImport = new() { Text = "Import…", AutoSize = true };
+    private readonly Button profileExport = new() { Text = "Export…", AutoSize = true };
+    private readonly CheckBox simpleView = new() { Text = "Simple view", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 7, 3, 3) };
+    // What the simple view keeps: these controls (and their row labels), in these sections.
+    private readonly HashSet<Control> simpleControls = [];
+    private readonly Dictionary<Control, Label> rowLabels = [];
+    private static readonly string[] SimpleSections = ["Game", "VR runtime", "VR view", "Race HUD"];
     private readonly UpdatesPanel updates;
     private readonly ShortcutBox recenterKey = new(modifiers: true), panelKey = new(modifiers: false), vrKey = new(modifiers: true), fpsKey = new(modifiers: true);
     private readonly Label recenterButtonLabel = new() { AutoSize = true, Padding = new Padding(0, 6, 8, 0) };
@@ -177,6 +188,29 @@ internal sealed class MainForm : Form
         Tip(openLogs, "Opens the newest session's log folder (launcher.log and proxy.log).");
         openLogs.Click += (_, _) => OpenLogs();
 
+        // Profiles
+        var profileTable = Table();
+        Row(profileTable, "Profile", profiles, "Type a name and Save to keep the VR settings above under it; pick one and Load to use it again.");
+        var profileButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0), WrapContents = true };
+        profileButtons.Controls.AddRange([profileSave, profileLoad, profileDelete, profileImport, profileExport]);
+        Span(profileTable, profileButtons);
+        Span(profileTable, new Label
+        {
+            Text = "A profile holds the VR settings: view, HUD, menu screen, controls. The game folder, VR runtime and OpenXR add-ons stay as they are.",
+            AutoSize = true,
+        });
+        Tip(profileSave, "Saves the current VR settings under the typed name (replacing a profile of that name).");
+        Tip(profileLoad, "Uses the chosen profile's VR settings.");
+        Tip(profileExport, "Saves the chosen profile as a .json file, to share or keep.");
+        Tip(profileImport, "Adds a profile from a .json file exported here.");
+        profileSave.Click += (_, _) => SaveProfile();
+        profileLoad.Click += (_, _) => LoadProfile();
+        profileDelete.Click += (_, _) => DeleteProfile();
+        profileImport.Click += (_, _) => ImportProfile();
+        profileExport.Click += (_, _) => ExportProfile();
+        profiles.TextChanged += (_, _) => ShowProfileButtons();
+        ShowProfiles(null);
+
         // Updates
         updates = new UpdatesPanel(settings, () => folder.Text.Trim(), tips);
         updates.UpdateFound += found => { if (found is not null) status.Text = $"DiRT 1 VR {found.Tag} is available: see Updates."; };
@@ -189,7 +223,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Logs", logs), ("Updates", updates),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -207,7 +241,16 @@ internal sealed class MainForm : Form
         scroll.Controls.Add(stack);
 
         var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
-        buttons.Controls.AddRange([launchVr, launchFlat, restore, defaults, help]);
+        buttons.Controls.AddRange([launchVr, launchFlat, restore, defaults, help, simpleView]);
+        Tip(simpleView, "Only the game folder, VR runtime, VR resolution, HUD distance and Launch. Untick for every setting.");
+        simpleControls.UnionWith([folder, browse, build, runtime, runtimeBrowse, runtimeSummary, eyePercent, eyeSize, hudDistance]);
+        simpleView.Checked = settings.SimpleView;
+        simpleView.CheckedChanged += (_, _) =>
+        {
+            settings.SimpleView = simpleView.Checked;
+            ShowSimple();
+            SaveQuietly();
+        };
         Tip(help, "Instructions, keys, What's new, version and links.");
         help.Click += (_, _) =>
         {
@@ -273,7 +316,102 @@ internal sealed class MainForm : Form
         folder.TextChanged += (_, _) => Check();
         Check();
         ShowSeats();
+        ShowSimple();
     }
+
+    // The simple view hides the other sections, the other rows of the kept ones, and the buttons
+    // besides Launch. A section stays as collapsed as it was.
+    private void ShowSimple()
+    {
+        var simple = simpleView.Checked;
+        SuspendLayout();
+        foreach (var section in sections)
+        {
+            var keep = SimpleSections.Contains(section.Title);
+            section.Visible = !simple || keep;
+            if (!keep || section.Body is not TableLayoutPanel table) continue;
+            foreach (Control child in table.Controls)
+            {
+                var row = rowLabels.FirstOrDefault(pair => pair.Value == child).Key ?? child;
+                child.Visible = !simple || simpleControls.Contains(row);
+            }
+        }
+        // A runtime with OpenXR add-ons still shows them: they can keep VR from starting.
+        if (simple) layersLabel.Visible = layersPanel.Visible = layersPanel.Controls.Count > 0;
+        runtimeBrowse.Visible = SelectedRuntime == OpenXrRuntimes.Other; // as ShowRuntime has it
+        restore.Visible = defaults.Visible = !simple;
+        ResumeLayout(true);
+    }
+
+    private void ShowProfiles(string? select)
+    {
+        profiles.Items.Clear();
+        profiles.Items.AddRange([.. SettingsProfiles.Names()]);
+        profiles.Text = select ?? "";
+        ShowProfileButtons();
+    }
+
+    private void ShowProfileButtons()
+    {
+        var name = profiles.Text.Trim();
+        var exists = profiles.Items.Cast<string>().Any(item => string.Equals(item, name, StringComparison.OrdinalIgnoreCase));
+        profileSave.Enabled = SettingsProfiles.ValidName(name);
+        profileLoad.Enabled = profileDelete.Enabled = profileExport.Enabled = exists;
+    }
+
+    private void ProfileAction(Action action)
+    {
+        try { action(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            status.Text = error.Message;
+        }
+    }
+
+    private void SaveProfile() => ProfileAction(() =>
+    {
+        var name = profiles.Text.Trim();
+        Collect();
+        SettingsProfiles.Save(name, settings);
+        ShowProfiles(name);
+        status.Text = $"The VR settings are saved as profile \"{name}\".";
+    });
+
+    private void LoadProfile() => ProfileAction(() =>
+    {
+        var name = profiles.Text.Trim();
+        settings.CopyVrSettings(SettingsProfiles.Load(name));
+        ShowValues();
+        SaveQuietly();
+        status.Text = $"Profile \"{name}\" loaded.";
+    });
+
+    private void DeleteProfile() => ProfileAction(() =>
+    {
+        var name = profiles.Text.Trim();
+        if (MessageBox.Show(this, $"Delete the profile \"{name}\"?", "DiRT 1 VR", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        SettingsProfiles.Delete(name);
+        ShowProfiles(null);
+        status.Text = $"Profile \"{name}\" deleted.";
+    });
+
+    private void ImportProfile() => ProfileAction(() =>
+    {
+        using var dialog = new OpenFileDialog { Filter = "DiRT 1 VR profile (*.json)|*.json", Title = "Import a settings profile" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        var name = SettingsProfiles.Import(dialog.FileName);
+        ShowProfiles(name);
+        status.Text = $"Profile \"{name}\" imported: Load uses it.";
+    });
+
+    private void ExportProfile() => ProfileAction(() =>
+    {
+        var name = profiles.Text.Trim();
+        using var dialog = new SaveFileDialog { Filter = "DiRT 1 VR profile (*.json)|*.json", FileName = name + ".json", Title = "Export a settings profile" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        SettingsProfiles.Export(name, dialog.FileName);
+        status.Text = $"Profile \"{name}\" exported to {dialog.FileName}.";
+    });
 
     private static TableLayoutPanel Table()
     {
@@ -293,6 +431,7 @@ internal sealed class MainForm : Form
             table.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
         }
         table.Controls.Add(name);
+        rowLabels[control] = name;
         if (control is not ValueSlider) control.Anchor = AnchorStyles.Left;
         table.Controls.Add(control);
         Tip(name, tip);

@@ -5,6 +5,9 @@
 - When DiRT crashes, its log gets the crash (where, the registers, the game's call stack) and the
   session's log folder a crash report (DiRT-<process>.dmp, a few tens of MB; the newest 3 are
   kept). The launcher says where it is when the game closes.
+- Settings profiles (launcher, Profiles): save the VR settings under a name, load, delete, import
+  and export them as .json. Simple view (next to Launch): only the game folder, runtime, VR
+  resolution, HUD distance and Launch.
 - Skip the intro movie (launcher, on by default): DiRT starts at its title screen, in VR and on
   the monitor; no game file is changed. DiRT keeps rendering in VR when its window loses focus
   (checked by the end-to-end test's new -FocusLoss step).

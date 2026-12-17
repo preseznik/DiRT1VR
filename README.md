@@ -72,7 +72,8 @@ uses are kept from the game only while the panel is open.
 ## Settings
 
 The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has a tooltip and
-**Restore defaults** puts the VR settings back.
+**Restore defaults** puts the VR settings back. **Simple view** (next to Launch) shows only the
+game folder, VR runtime, VR resolution and HUD distance.
 
 | Section | Settings |
 | --- | --- |
@@ -83,6 +84,7 @@ The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has
 | Menu screen | Distance, width, height, curve, turns after you |
 | Seat positions | The seat per car (reset one or all) |
 | Controls | Recentre, settings panel, 3D / flat, frame rate keys, recentre button |
+| Profiles | Named sets of the VR settings (Save, Load, Delete; Import/Export as .json), e.g. one per headset; not the game folder, runtime or OpenXR add-ons |
 | Logs | Diagnostic logging, Open logs |
 | Updates | Check at startup, experimental releases, Check now, Download and install |
 
