@@ -87,6 +87,20 @@ extern "C" __declspec(dllexport) void* __cdecl CaptureOpen(HWND window) {
         return capture.release();
     } catch(...) { return nullptr; }
 }
+// What is connected now, cheaply, for hot-plug: the number of attached DirectInput game
+// controllers (XInput pads' DirectInput views included) << 4 | the connected XInput slots. The
+// launcher reopens the capture when it changes.
+BOOL CALLBACK CountDevice(const DIDEVICEINSTANCEW*, void* user) { ++*static_cast<unsigned*>(user); return DIENUM_CONTINUE; }
+extern "C" __declspec(dllexport) unsigned __cdecl CaptureSignature(void* capture) {
+    if(!capture) return 0;
+    unsigned count=0, slots=0;
+    static_cast<Capture*>(capture)->input->EnumDevices(DI8DEVCLASS_GAMECTRL,CountDevice,&count,DIEDFL_ATTACHEDONLY);
+    for(int slot=0;slot<4;++slot) {
+        XINPUT_STATE state{};
+        if(XInputGetState(slot,&state)==ERROR_SUCCESS) slots|=1u<<slot;
+    }
+    return (std::min)(count,0x0FFFFFFFu)<<4 | slots;
+}
 extern "C" __declspec(dllexport) void __cdecl CaptureClose(void* capture) { delete static_cast<Capture*>(capture); }
 extern "C" __declspec(dllexport) unsigned __cdecl CaptureCount(void* capture) {
     return capture ? static_cast<unsigned>(static_cast<Capture*>(capture)->devices.size()) : 0;

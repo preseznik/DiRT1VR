@@ -22,6 +22,23 @@ internal sealed class DrivingControlsForm : Form
     private string? capturing;          // the action being bound
     private DrivingCapture? capture;
     private DrivingWizard? wizard;
+    // Live input: the chosen device's axes, buttons and hats; rows whose bound control is in use
+    // light up; devices plugged in or out are picked up (as GRID2VR's live input window).
+    private readonly DrivingLive live = new();
+    private readonly Dictionary<string, Label> names = [];
+    private readonly TableLayoutPanel liveBody = new() { AutoSize = true, ColumnCount = 3, Padding = new Padding(16, 12, 12, 12) };
+    private readonly Label liveTitle = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont ?? DefaultFont, FontStyle.Bold) };
+    private readonly Label liveState = new() { AutoSize = true, MaximumSize = new Size(330, 0) };
+    private readonly Label liveButtons = new() { AutoSize = true, MaximumSize = new Size(240, 0) };
+    private readonly Label liveHats = new() { AutoSize = true, MaximumSize = new Size(240, 0) };
+    private readonly Label feedbackNote = new() { AutoSize = true, MaximumSize = new Size(330, 0) };
+    private readonly Button test = new() { AutoSize = true };
+    private readonly Button refresh = new() { Text = "Refresh devices", AutoSize = true };
+    private readonly System.Windows.Forms.Timer feedbackTimer = new() { Interval = 1000 };
+    private readonly List<(int Index, AxisMeter Bar, Label Value)> liveAxes = [];
+    private DrivingInput.Device? playing;
+    private bool rebuilding;
+    private int ticks;
 
     public DrivingControlsForm(DrivingControls current)
     {
@@ -43,10 +60,13 @@ internal sealed class DrivingControlsForm : Form
         var deviceRow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
         deviceRow.Controls.Add(new Label { Text = "Bind with", AutoSize = true, Padding = new Padding(0, 6, 6, 0) });
         deviceRow.Controls.Add(device);
+        deviceRow.Controls.Add(refresh);
         Spanned(deviceRow);
         foreach (var action in DrivingControls.Actions)
         {
-            layout.Controls.Add(new Label { Text = action, AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(0, 6, 12, 0) });
+            var name = new Label { Text = action, AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(2, 6, 12, 2) };
+            names[action] = name;
+            layout.Controls.Add(name);
             var label = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(0, 6, 12, 0), MinimumSize = new Size(320, 0) };
             shown[action] = label;
             layout.Controls.Add(label);
@@ -61,7 +81,14 @@ internal sealed class DrivingControlsForm : Form
         var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
         buttons.Controls.AddRange([wizardButton, xbox, save, cancel]);
         Spanned(buttons);
-        Controls.Add(layout);
+        var outer = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
+        layout.Dock = DockStyle.None;
+        outer.Controls.Add(layout, 0, 0);
+        outer.Controls.Add(liveBody, 1, 0);
+        Controls.Add(outer);
+        refresh.Click += (_, _) => Reopen("Devices refreshed.");
+        test.Click += (_, _) => TestFeedback();
+        feedbackTimer.Tick += (_, _) => StopFeedback();
 
         wizardButton.Click += (_, _) => StartWizard();
         xbox.Click += (_, _) =>
@@ -73,9 +100,9 @@ internal sealed class DrivingControlsForm : Form
         };
         save.Click += (_, _) => controls.Enabled = enabled.Checked;
         poll.Tick += (_, _) => Poll();
-        device.SelectedIndexChanged += (_, _) => { Stop(); ShowBindings(); };
+        device.SelectedIndexChanged += (_, _) => { if (rebuilding) return; Stop(); StopFeedback(); BuildLive(); ShowBindings(); };
         enabled.Checked = controls.Enabled;
-        FormClosed += (_, _) => { poll.Dispose(); input?.Dispose(); };
+        FormClosed += (_, _) => { StopFeedback(); poll.Dispose(); feedbackTimer.Dispose(); input?.Dispose(); };
         if (Theme.On) { BackColor = Theme.Paper; Theme.Apply(this); save.Tag = "primary"; Theme.Apply(save); }
     }
 
@@ -84,19 +111,140 @@ internal sealed class DrivingControlsForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        device.Items.Add(new DeviceChoice(null));
-        try
-        {
-            input = new DrivingInput(Handle);
-            foreach (var d in input.Devices) device.Items.Add(new DeviceChoice(d));
-        }
+        string? problem = null;
+        try { input = new DrivingInput(Handle); }
         catch (Exception error) when (error is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
         {
-            ShowBindings("Controllers can't be read here (" + error.Message + "); keys can still be bound.");
+            problem = "Controllers can't be read here (" + error.Message + "); keys can still be bound.";
         }
-        device.SelectedIndex = device.Items.Count > 1 ? 1 : 0; // a controller first, when there is one
+        live.Reset(input);
+        // A device the bindings use first, then any controller, then the keyboard.
+        var used = controls.Bindings.Where(b => !b.Keyboard).Select(b => b.DeviceId).ToList();
+        FillDevices(input?.Devices.FirstOrDefault(d => used.Contains(d.Id, StringComparer.OrdinalIgnoreCase))?.Id ?? input?.Devices.FirstOrDefault()?.Id);
         poll.Start();
-        ShowBindings();
+        ShowBindings(problem);
+    }
+
+    private void FillDevices(string? select)
+    {
+        rebuilding = true;
+        device.Items.Clear();
+        device.Items.Add(new DeviceChoice(null));
+        foreach (var d in input?.Devices ?? []) device.Items.Add(new DeviceChoice(d));
+        var index = select is null ? -1 : device.Items.Cast<DeviceChoice>().ToList().FindIndex(c => c.Device?.Id == select);
+        device.SelectedIndex = Math.Max(0, index);
+        rebuilding = false;
+        BuildLive();
+    }
+
+    private void Reopen(string? message = null)
+    {
+        Stop();
+        StopFeedback();
+        var keep = Selected?.Id;
+        input?.Dispose();
+        input = null;
+        try { input = new DrivingInput(Handle); }
+        catch (Exception error) when (error is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
+        {
+            message = "Controllers can't be read here (" + error.Message + "); keys can still be bound.";
+        }
+        live.Reset(input);
+        FillDevices(keep ?? input?.Devices.FirstOrDefault()?.Id);
+        ShowBindings(message ?? $"Devices changed: {Math.Max(0, device.Items.Count - 1)} controller(s) connected.");
+    }
+
+    private void BuildLive()
+    {
+        liveBody.SuspendLayout();
+        foreach (var control in liveBody.Controls.Cast<Control>().ToList())
+        {
+            liveBody.Controls.Remove(control);
+            if (control is AxisMeter || control.Tag as string == "live") control.Dispose();
+        }
+        liveBody.RowStyles.Clear();
+        liveAxes.Clear();
+        void Spanned(Control c) { liveBody.Controls.Add(c); liveBody.SetColumnSpan(c, 3); }
+        Spanned(new Label { Text = "Live input", AutoSize = true, Tag = "live", Font = new Font(SystemFonts.MessageBoxFont ?? DefaultFont, FontStyle.Bold) });
+        Spanned(liveTitle);
+        Spanned(liveState);
+        if (Selected is not { } d)
+        {
+            liveTitle.Text = "Keyboard";
+            liveState.Text = "Hold a bound key: its action lights up on the left.";
+            liveBody.ResumeLayout(true);
+            return;
+        }
+        liveTitle.Text = d.Name;
+        var axisNames = DrivingInput.AxisNames(d);
+        for (var i = 0; i < 8; ++i)
+        {
+            if (axisNames[i].Length == 0) continue;
+            liveBody.Controls.Add(new Label { Text = axisNames[i], AutoSize = true, Anchor = AnchorStyles.Left, Tag = "live" });
+            var bar = new AxisMeter(d.Xbox && i >= 4) { Width = 160, Height = 14, Margin = new Padding(3, 5, 3, 5) };
+            liveBody.Controls.Add(bar);
+            var value = new Label { Text = "—", AutoSize = true, Anchor = AnchorStyles.Right, Tag = "live" };
+            liveBody.Controls.Add(value);
+            liveAxes.Add((i, bar, value));
+        }
+        liveBody.Controls.Add(new Label { Text = d.Xbox ? "Buttons" : "Buttons (from 0)", AutoSize = true, Anchor = AnchorStyles.Left, Tag = "live" });
+        liveBody.Controls.Add(liveButtons);
+        liveBody.SetColumnSpan(liveButtons, 2);
+        if (!d.Xbox)
+        {
+            liveBody.Controls.Add(new Label { Text = "Hats", AutoSize = true, Anchor = AnchorStyles.Left, Tag = "live" });
+            liveBody.Controls.Add(liveHats);
+            liveBody.SetColumnSpan(liveHats, 2);
+        }
+        test.Text = d.Xbox ? "Test rumble" : "Test force feedback";
+        test.Enabled = input?.FeedbackAvailable == true;
+        Spanned(test);
+        feedbackNote.Text = "";
+        Spanned(feedbackNote);
+        if (Theme.On) Theme.Apply(liveBody);
+        liveBody.ResumeLayout(true);
+        UpdateLive();
+    }
+
+    private void UpdateLive()
+    {
+        if (input is not null && Selected is { } d)
+        {
+            var sample = live.Read(input, d);
+            liveState.Text = sample.Connected != 0 ? "Connected. Move or press anything on it." : "Not connected (switch it on, or Refresh devices).";
+            foreach (var (index, bar, value) in liveAxes)
+            {
+                var available = sample.Connected != 0 && (sample.Axes & (1u << index)) != 0 && float.IsFinite(sample.Values[index]);
+                bar.Set(available ? Math.Clamp(sample.Values[index], -1, 1) : 0, available);
+                value.Text = available ? Math.Clamp(sample.Values[index], -1, 1).ToString("+0%;−0%;0%", System.Globalization.CultureInfo.InvariantCulture) : "—";
+            }
+            liveButtons.Text = DrivingInput.ButtonsText(d, sample);
+            liveHats.Text = DrivingInput.HatsText(sample);
+        }
+        var active = live.ActiveActions(input, controls.Bindings, ActiveForm == this);
+        var lit = Theme.On ? Color.FromArgb(0xE6, 0xB4, 0xA6) : SystemColors.Highlight;
+        foreach (var (action, name) in names)
+        {
+            var on = active.Contains(action);
+            name.BackColor = on ? lit : Color.Transparent;
+            if (!Theme.On) name.ForeColor = on ? SystemColors.HighlightText : SystemColors.ControlText;
+        }
+    }
+
+    private void TestFeedback()
+    {
+        if (input is null || Selected is not { } d) return;
+        StopFeedback();
+        var result = input.Feedback(d, 1000);
+        feedbackNote.Text = DrivingInput.FeedbackMessage(d, result, result < 0 ? input.FeedbackError() : null, input.FeedbackShapeResults());
+        if (result == 1) { playing = d; feedbackTimer.Start(); }
+    }
+
+    private void StopFeedback()
+    {
+        feedbackTimer.Stop();
+        if (playing is not null && input is not null) input.Feedback(playing, 0);
+        playing = null;
     }
 
     private sealed record DeviceChoice(DrivingInput.Device? Device)
@@ -182,9 +330,13 @@ internal sealed class DrivingControlsForm : Form
 
     private void Poll()
     {
-        if (capture is null || input is null || Selected is not { } d) return;
-        capture.Update(input.Read(d), Environment.TickCount64);
-        if (capture.Completed is { } binding) Captured(binding);
+        if (capture is not null && input is not null && Selected is { } d)
+        {
+            capture.Update(input.Read(d), Environment.TickCount64);
+            if (capture.Completed is { } binding) Captured(binding);
+        }
+        if (++ticks % 3 == 0) UpdateLive();
+        if (capture is null && capturing is null && wizard is null && live.DevicesChanged(input)) Reopen();
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -198,5 +350,45 @@ internal sealed class DrivingControlsForm : Form
             return true;
         }
         return true; // other keys do nothing while binding
+    }
+}
+
+// An axis as a bar, painted from the current sample (a progress bar would lag): from the middle
+// for sticks and wheels, from the left for triggers (positive). As GRID2VR's live input window.
+internal sealed class AxisMeter : Control
+{
+    private readonly bool positive;
+    private float value;
+    private bool available;
+
+    public AxisMeter(bool positive)
+    {
+        this.positive = positive;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+    }
+
+    public void Set(float sample, bool on)
+    {
+        if (value == sample && available == on) return;
+        value = sample;
+        available = on;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var bounds = new Rectangle(0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
+        if (bounds.Width < 2 || bounds.Height < 2) return;
+        using var background = new SolidBrush(Theme.On ? Theme.Light : SystemColors.ControlLight);
+        using var line = new Pen(Theme.On ? Theme.Rule : SystemColors.ControlDark);
+        e.Graphics.FillRectangle(background, bounds);
+        e.Graphics.DrawRectangle(line, bounds);
+        var origin = positive ? 1 : bounds.Width / 2;
+        if (!positive) e.Graphics.DrawLine(line, origin, 1, origin, bounds.Height - 1);
+        if (!available) return;
+        var position = (int)Math.Round((positive ? Math.Max(0, value) : (value + 1) / 2) * (bounds.Width - 2)) + 1;
+        using var fill = new SolidBrush(Theme.On ? Theme.Red : SystemColors.Highlight);
+        e.Graphics.FillRectangle(fill, Math.Min(origin, position), 2, Math.Max(1, Math.Abs(position - origin)), Math.Max(1, bounds.Height - 3));
     }
 }

@@ -30,6 +30,8 @@ internal sealed class DrivingInput : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int FeedbackFn(nint handle, uint index, uint milliseconds);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint FeedbackErrorFn(nint handle, out int result);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint FeedbackShapesFn(nint handle, [Out] int[] results, uint capacity);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint SignatureFn(nint handle);
+    private SignatureFn? signature;
     private nint library, handle;
     private CloseFn? close;
     private ReadFn? read;
@@ -51,6 +53,7 @@ internal sealed class DrivingInput : IDisposable
             if (NativeLibrary.TryGetExport(library, "CaptureFeedback", out var test)) feedback = Marshal.GetDelegateForFunctionPointer<FeedbackFn>(test);
             if (NativeLibrary.TryGetExport(library, "CaptureFeedbackError", out var error)) feedbackError = Marshal.GetDelegateForFunctionPointer<FeedbackErrorFn>(error);
             if (NativeLibrary.TryGetExport(library, "CaptureFeedbackShapes", out var shapes)) feedbackShapes = Marshal.GetDelegateForFunctionPointer<FeedbackShapesFn>(shapes);
+            if (NativeLibrary.TryGetExport(library, "CaptureSignature", out var connected)) signature = Marshal.GetDelegateForFunctionPointer<SignatureFn>(connected);
             handle = Export<OpenFn>("CaptureOpen")(window);
             if (handle == 0) throw new IOException("Windows controller capture could not start.");
             var count = Export<CountFn>("CaptureCount")(handle);
@@ -71,6 +74,81 @@ internal sealed class DrivingInput : IDisposable
         var sample = Sample.Empty(); read!(handle, device.Index, ref sample); return sample;
     }
     public bool FeedbackAvailable => feedback is not null;
+    // What is connected now (DirectInput game controllers and XInput slots), for hot-plug: when it
+    // differs from the value right after opening, reopen. Null with an older helper.
+    public uint? Signature()
+    {
+        if (handle == 0 || signature is null) return null;
+        return signature(handle);
+    }
+
+    // Whether a binding's control is pressed or moved now. rest: the device's sample when the
+    // dialog started reading it (pedals and triggers rest at one end, sticks in the middle); an
+    // axis counts when it has moved more than 15 % of its range from there, in the binding's
+    // direction. Keyboard bindings: KeyCode, read by the caller.
+    public static bool Active(DrivingBinding binding, Sample sample, Sample rest)
+    {
+        if (binding.Keyboard || sample.Connected == 0) return false;
+        var xbox = binding.DeviceType == "xinput_pad";
+        var axis = Array.IndexOf(xbox ? DrivingControls.XboxAxes : DrivingControls.DirectAxes, binding.Input);
+        if (axis >= 0)
+        {
+            if ((sample.Axes & (1u << axis)) == 0 || !float.IsFinite(sample.Values[axis])) return false;
+            var from = rest.Connected != 0 && float.IsFinite(rest.Values[axis]) ? rest.Values[axis] : 0f;
+            if (xbox && axis < 4) from = 0; // sticks rest in the middle
+            var delta = sample.Values[axis] - from;
+            return binding.Calibration switch
+            {
+                "biDirLower" or "uniDirNeg" => delta < -.15f,
+                "biDirUpper" or "uniDirPos" => delta > .15f,
+                _ => Math.Abs(delta) > .15f,
+            };
+        }
+        if (xbox)
+        {
+            var button = Array.IndexOf(DrivingControls.XboxButtons, binding.Input);
+            return button >= 0 && binding.Input.Length > 0 && sample.Buttons[button] != 0;
+        }
+        var parts = binding.Input.Split('_');
+        if (parts is ["di", "button", var number] && int.TryParse(number, out var index) && index is >= 0 and < 128) return sample.Buttons[index] != 0;
+        if (parts is ["di", "dpad", [>= '0' and <= '3'] pov, var direction])
+            return PovDirection(sample.Pov[pov[0] - '0']) == Array.IndexOf(new[] { "up", "right", "down", "left" }, direction);
+        return false;
+    }
+
+    // A keyboard binding's virtual-key code, or null.
+    public static int? KeyCode(DrivingBinding binding) =>
+        binding.Keyboard && binding.Input.StartsWith("vk_code_0x", StringComparison.Ordinal) &&
+        int.TryParse(binding.Input[10..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var code) ? code : null;
+
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    public static bool KeyHeld(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+
+    // The live view's texts (as GRID2VR's live input window).
+    public static string[] AxisNames(Device device) => device.Xbox
+        ? ["Left stick X", "Left stick Y", "Right stick X", "Right stick Y", "Left trigger", "Right trigger", "", ""]
+        : ["X axis", "Y axis", "Z axis", "X rotation", "Y rotation", "Z rotation", "Slider 0", "Slider 1"];
+
+    public static string ButtonsText(Device device, Sample sample)
+    {
+        if (sample.Connected == 0) return "disconnected";
+        var pressed = new List<string>();
+        for (var i = 0; i < 128; ++i)
+        {
+            if (sample.Buttons[i] == 0) continue;
+            if (!device.Xbox) pressed.Add(i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            else if (i < DrivingControls.XboxButtons.Length && DrivingControls.XboxButtons[i].Length != 0)
+                pressed.Add(DrivingControls.XboxButtons[i].Replace("xinput_button_", "").Replace("xinput_", "").Replace('_', ' '));
+        }
+        return pressed.Count == 0 ? "none" : string.Join(", ", pressed);
+    }
+
+    public static string HatsText(Sample sample)
+    {
+        if (sample.Connected == 0) return "disconnected";
+        var hats = Enumerable.Range(0, 4).Where(i => !PovNeutral(sample.Pov[i])).Select(i => $"{i}: {sample.Pov[i] / 100m:0.##}°").ToList();
+        return hats.Count == 0 ? "centred" : string.Join("   ", hats);
+    }
     // Plays (milliseconds > 0) or stops (0) the helper's short test effect.
     public int Feedback(Device device, uint milliseconds)
     {
@@ -278,5 +356,59 @@ internal sealed class DrivingCapture(DrivingInput.Device device, string action)
         if (!released) { releaseSince = -1; return; }
         if (releaseSince < 0) releaseSince = now;
         if (now - releaseSince >= 160) Completed = candidate;
+    }
+}
+
+// The dialogs' live part: which actions' bound controls are in use now, and when the connected
+// devices changed (hot-plug). One per open dialog; Reset after the capture is reopened.
+internal sealed class DrivingLive
+{
+    private readonly Dictionary<string, DrivingInput.Sample> rests = new(StringComparer.OrdinalIgnoreCase);
+    private uint? opened;
+    private long checkedAt;
+
+    public void Reset(DrivingInput? input)
+    {
+        rests.Clear();
+        opened = input?.Signature();
+        checkedAt = Environment.TickCount64;
+    }
+
+    // True about every 1.5 s when what is connected differs from when the capture was opened.
+    public bool DevicesChanged(DrivingInput? input)
+    {
+        var now = Environment.TickCount64;
+        if (input is null || now - checkedAt < 1500) return false;
+        checkedAt = now;
+        return input.Signature() is { } current && opened is { } then && current != then;
+    }
+
+    // The sample of a device, remembering its first connected one as its rest.
+    public DrivingInput.Sample Read(DrivingInput input, DrivingInput.Device device)
+    {
+        var sample = input.Read(device);
+        if (sample.Connected != 0 && !rests.ContainsKey(device.Id)) rests[device.Id] = sample.Copy();
+        return sample;
+    }
+
+    public HashSet<string> ActiveActions(DrivingInput? input, IEnumerable<DrivingBinding> bindings, bool keyboard)
+    {
+        var active = new HashSet<string>();
+        var samples = new Dictionary<string, DrivingInput.Sample>(StringComparer.OrdinalIgnoreCase);
+        foreach (var binding in bindings)
+        {
+            if (active.Contains(binding.Action)) continue;
+            if (binding.Keyboard)
+            {
+                if (keyboard && DrivingInput.KeyCode(binding) is { } key && DrivingInput.KeyHeld(key)) active.Add(binding.Action);
+                continue;
+            }
+            var device = input?.Devices.FirstOrDefault(d => string.Equals(d.Id, binding.DeviceId, StringComparison.OrdinalIgnoreCase));
+            if (input is null || device is null) continue;
+            if (!samples.TryGetValue(device.Id, out var sample)) samples[device.Id] = sample = Read(input, device);
+            var rest = rests.TryGetValue(device.Id, out var r) ? r : sample;
+            if (DrivingInput.Active(binding, sample, rest)) active.Add(binding.Action);
+        }
+        return active;
     }
 }

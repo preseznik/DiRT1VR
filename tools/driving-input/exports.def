@@ -9,3 +9,4 @@ EXPORTS
     CaptureFeedback=_CaptureFeedback
     CaptureFeedbackError=_CaptureFeedbackError
     CaptureFeedbackShapes=_CaptureFeedbackShapes
+    CaptureSignature=_CaptureSignature

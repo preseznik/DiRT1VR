@@ -518,9 +518,39 @@ bool IsCameraNode(const BYTE* node) {
 // lowest detail for being outside the game's forward view: the frustum the LOD selection tests is
 // replaced by a box around the camera reaching its far plane, which every car is inside. Distance
 // still sets the detail.
+// The detail each car got (0 best) and its distance from the camera, when it changes, at most every 2 s.
+void LogCarLevels(void* self) {
+    {
+        static char logged[64];
+        static ULONGLONG loggedAt = 0;
+        const BYTE* manager = static_cast<const BYTE*>(self);
+        const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
+        char line[256]{}, levels[64]{};
+        int length = 0, levelLength = 0;
+        const float* from = reinterpret_cast<const float*>(manager + 0xA90); // the camera, for the distances
+        for(int i = 0; i < cars && length < 220; ++i) {
+            const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4);
+            const float* at = car ? reinterpret_cast<const float*>(car + 0x70) : from;
+            const float distance = std::sqrt((at[0] - from[0]) * (at[0] - from[0]) + (at[1] - from[1]) * (at[1] - from[1]) + (at[2] - from[2]) * (at[2] - from[2]));
+            const int level = *reinterpret_cast<const int*>(manager + 0xAA4 + i * 4);
+            length += sprintf_s(line + length, sizeof line - length, " %d(%.0fm)", level, distance);
+            levelLength += sprintf_s(levels + levelLength, sizeof levels - levelLength, "%d", level);
+        }
+        if(strcmp(levels, logged) && GetTickCount64() - loggedAt > 2000) {
+            strcpy_s(logged, levels);
+            loggedAt = GetTickCount64();
+            Log("stereo: car detail levels:%s", line);
+        }
+    }
+}
+
 uint32_t __fastcall HookSelectLods(void* self, void*, const float* viewProjection, float fov, float farPlane, uint32_t a, uint32_t b) {
     carManager = self;
-    if(!GetConfig().carLod) return realSelectLods(self, nullptr, viewProjection, fov, farPlane, a, b);
+    if(!GetConfig().carLod) {
+        const uint32_t result = realSelectLods(self, nullptr, viewProjection, fov, farPlane, a, b);
+        if(GetTickCount64() - lastStereoTick <= 1000) LogCarLevels(self); // the game's own choice, for comparison
+        return result;
+    }
     static unsigned calls = 0;
     if(++calls == 1)
         Log("stereo: car detail selection #%u from %08x (camera node %d, stereo %d)", calls, unsigned(uintptr_t(_ReturnAddress())),
@@ -528,40 +558,22 @@ uint32_t __fastcall HookSelectLods(void* self, void*, const float* viewProjectio
             GetTickCount64() - lastStereoTick <= 1000 ? 1 : 0);
     if(!viewProjection || GetTickCount64() - lastStereoTick > 1000)
         return realSelectLods(self, nullptr, viewProjection, fov, farPlane, a, b);
-    // The camera's position: the node's world matrix when the matrix is a camera node's (+0x190),
-    // else the one the manager keeps for its distances (+0xA90, written by the camera code at
-    // 0x44DBEE/0x44E2B5). The race calls this from its update thread (0x852757) with a matrix of its own.
-    const BYTE* node = reinterpret_cast<const BYTE*>(viewProjection) - 0x190;
-    const float* position = IsCameraNode(node) ? reinterpret_cast<const float*>(node + kWorld + 48)
-                                               : reinterpret_cast<const float*>(static_cast<const BYTE*>(self) + 0xA90);
-    const float radius = (std::max)(farPlane, 100.0f);
+    // A "view-projection" whose frustum holds the whole track: an orthographic box 200 km wide
+    // around the world's origin (DiRT builds the planes from the box's corners, 0x8E74E0; depth
+    // runs against world z, as in the game's own matrices, so the planes face inwards). No car is
+    // then culled (its metric would be the far plane: the coarsest model) or taken as partly out of
+    // view (its distance times 1.5 or 4): each car's detail follows its distance from the camera
+    // (+0xA90) alone, the same whichever way the head turns.
+    constexpr float kScale = 1e-5f; // 1 / 100 km
     alignas(16) static float box[16];
     memset(box, 0, sizeof box);
-    box[0] = box[5] = 1 / radius;
-    // Depth runs against world z, as the game's projections do (their depth grows along -Z of a
-    // right-handed view): the planes the game derives face inwards only for a mirrored matrix.
-    box[10] = -0.5f / radius;
-    box[12] = -position[0] / radius;
-    box[13] = -position[1] / radius;
-    box[14] = 0.5f + position[2] * 0.5f / radius;
+    box[0] = box[5] = kScale;
+    box[10] = -0.5f * kScale;
+    box[14] = 0.5f;
     box[15] = 1;
-    if(++lodWidened == 1) Log("stereo: car detail chosen by distance only in VR (box of %.0f m around the camera)", radius);
+    if(++lodWidened == 1) Log("stereo: car detail chosen by distance only in VR (no car culled or penalised for where the view points)");
     const uint32_t result = realSelectLods(self, nullptr, box, fov, farPlane, a, b);
-    { // the detail each car got (0 best), when it changes, at most every 2 s
-        static char logged[160];
-        static ULONGLONG loggedAt = 0;
-        const BYTE* manager = static_cast<const BYTE*>(self);
-        const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
-        char line[160]{};
-        int length = 0;
-        for(int i = 0; i < cars && length < 140; ++i)
-            length += sprintf_s(line + length, sizeof line - length, " %d", *reinterpret_cast<const int*>(manager + 0xAA4 + i * 4));
-        if(strcmp(line, logged) && GetTickCount64() - loggedAt > 2000) {
-            strcpy_s(logged, line);
-            loggedAt = GetTickCount64();
-            Log("stereo: car detail levels:%s", line);
-        }
-    }
+    LogCarLevels(self);
     return result;
 }
 

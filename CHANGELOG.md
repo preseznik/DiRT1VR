@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.2
+
+- Opponent cars no longer disappear beside or behind you, nor change detail as you turn your head.
+  DiRT chose each car's model once a frame for its own camera, which looks ahead: a car beside you
+  was taken as out of view and given its coarsest model or none (the log of a race shows it at the
+  coarsest at 12 m), and one at the edge of the view got a coarser one. In 3D each car's model now
+  follows only its distance from you, whichever way you look.
+- Direct start now starts the race against the field. It used to start the single race's first
+  session, the shakedown, alone on the track; the opponents only came after it, through the
+  service area.
+- Direct start: Exit in the race's pause menu (Retire? Yes) and Quit on the results screen quit
+  DiRT, after its usual profile save, so the launcher puts the game folder back. Before, they went
+  to Rally World.
+- Driving controls: every connected controller is listed, also one switched on or plugged in
+  while the dialog is open (and a Refresh devices button). A Live input panel shows the chosen
+  device's axes, buttons and hats as you use them, with a rumble or force feedback test, and an
+  action's row lights up while its bound control is pressed or moved. In both launcher looks.
+
 ## 0.2.1
 
 - Trackside detail all around: buildings, trees, tyre walls and crowds no longer disappear when you

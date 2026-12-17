@@ -18,11 +18,15 @@
 // code and data:
 //
 // 1. The frontend flow (frontend\main.xml, plain XML that DiRT reads at start) is read from a
-//    changed copy in the log folder; the game folder is not touched. Two links change:
+//    changed copy in the log folder; the game folder is not touched. These links change:
 //      auto_load_profile  success initial1 -> sr_loadcars  (no main menu, Rally World screen or
 //                                                          difficulty screen: the single race loads)
 //      sr_serviceareahub_waitforload  sr_serviceareahub -> sr_loading (no service area)
-//    After the race the flow is DiRT's own again (its service area, then Rally World).
+//      sr_postracesave_quit, sr_postracesave_retire  sr_openmain_rallyworldmain_dv -> exit_game_pc
+//    After the race the flow is DiRT's own again (its service area, then Rally World), except
+//    that Exit (retire) in the race's pause menu and Quit on its results screen quit DiRT.
+//    The single race's first session is the shakedown (alone on the track); the race against
+//    the field is its second, which the direct start sets (see 3.).
 // 2. DiRT's "press start" screen asks ControllerManager::StartPressed (0x6BB350) whether a controller
 //    pressed Start; until the race loads it is told yes, so the profile loads as after a press.
 // 3. When the car loading state starts (LoadCars enter, 0x4ECE40), the "single_race" career gets the
@@ -34,6 +38,7 @@
 //      event: SetRace(0) 0x683590, ...SetSession(0) 0x683790
 //      the race's session group on the chosen track: SetSessionGroup(g)   0x683880, its
 //      sessions' laps (+0x18 of session 0's config = 5, session 1's = the laps)
+//      the group's current session = 1, the race (0x684010; 0 is the shakedown)
 //      CareerManager::SetCurrentCareer("single_race")           0x6BC3F0
 //      race setup +0x10 = the vehicle (car and livery) id; the career's +0x24 = the same id
 //
@@ -63,6 +68,7 @@ constexpr uintptr_t kDiscipline = 0x683900; // (race, session 0): its discipline
 constexpr uintptr_t kCurrentRace = 0x6A3C00, kGroupCount = 0x683860, kGroupAt = 0x6838D0, kSetGroup = 0x683880;
 constexpr uintptr_t kTrack = 0x684090;      // (group): its track row
 constexpr uintptr_t kGroupSession = 0x684060, kSessionConfig = 0x6839F0;
+constexpr uintptr_t kSetGroupSession = 0x684010; // (group, i): the group's current session (+0x10)
 constexpr uintptr_t kCurrentCareer = 0x683850;
 
 using Fn0 = void*(__fastcall*)(void*, void*);
@@ -195,11 +201,17 @@ bool Apply(void* store) {
     void* group = Call(kGroupAt, race, uintptr_t(g));
     if(BYTE* config = static_cast<BYTE*>(Call(kSessionConfig, Call(kGroupSession, group, 0)))) *reinterpret_cast<int*>(config + 0x18) = 5;
     if(BYTE* config = static_cast<BYTE*>(Call(kSessionConfig, Call(kGroupSession, group, 1)))) *reinterpret_cast<int*>(config + 0x18) = laps;
+    // The group's first session is the shakedown (the service area's practice, alone on the track);
+    // the race against the field is the second. DiRT goes from its service area to the session the
+    // group has: set the race, as choosing Race there does after the shakedown.
+    const int sessions = group ? *reinterpret_cast<int*>(static_cast<BYTE*>(group) + 0x1C) : 0;
+    if(sessions >= 2) Call(kSetGroupSession, group, 1);
     using SetCareer = void(__fastcall*)(void* cm, void* edx, const char* name);
     reinterpret_cast<SetCareer>(kSetCareer[0].at)(cm, nullptr, "single_race");
     *reinterpret_cast<int*>(static_cast<BYTE*>(setup) + 0x10) = vehicle;
     if(BYTE* current = static_cast<BYTE*>(Call(kCurrentCareer, cm))) *reinterpret_cast<int*>(current + 0x24) = vehicle;
-    Log("race start: %s, %s (event %d, track %d), vehicle %d, %d laps: loading", target[0].c_str(), target[2].c_str(), e, g, vehicle, laps);
+    Log("race start: %s, %s (event %d, track %d, session %d of %d), vehicle %d, %d laps: loading", target[0].c_str(), target[2].c_str(), e, g,
+        sessions >= 2 ? 2 : 1, sessions, vehicle, laps);
     return true;
 }
 
@@ -258,6 +270,19 @@ struct Edit {
 constexpr Edit kMainEdits[] = {
     {"<node id=\"auto_load_profile\" >", "<link id=\"success\" node=\"initial1\"", "<link id=\"success\" node=\"sr_loadcars\""},
     {"<node id=\"sr_serviceareahub_waitforload\"", "<link node=\"sr_serviceareahub\" type=\"volatile\"", "<link node=\"sr_loading\" type=\"oneway\""},
+    // Quit (the pause menu's, or the results screen's) quits DiRT after its usual profile save,
+    // through its own shut down state (exit_game_pc, the main menu's Exit Game), instead of going
+    // back to Rally World: a direct start has no menus to go back to.
+    {"<node id=\"sr_postracesave_quit\"", "<link id=\"success\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"success\" node=\"exit_game_pc\""},
+    {"<node id=\"sr_postracesave_quit\"", "<link id=\"canceled\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"canceled\" node=\"exit_game_pc\""},
+    {"<node id=\"sr_postracesave_quit\"", "<link id=\"failed\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"failed\" node=\"exit_game_pc\""},
+    {"<node id=\"sr_postracesave_quit\"", "<link id=\"skipped\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"skipped\" node=\"exit_game_pc\""},
+    // The pause menu's Exit in a race asks "Retire?" and, on Yes, retires (sr_postracesave_retire):
+    // that quits DiRT too.
+    {"<node id=\"sr_postracesave_retire\"", "<link id=\"success\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"success\" node=\"exit_game_pc\""},
+    {"<node id=\"sr_postracesave_retire\"", "<link id=\"canceled\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"canceled\" node=\"exit_game_pc\""},
+    {"<node id=\"sr_postracesave_retire\"", "<link id=\"failed\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"failed\" node=\"exit_game_pc\""},
+    {"<node id=\"sr_postracesave_retire\"", "<link id=\"skipped\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"skipped\" node=\"exit_game_pc\""},
 };
 struct Served {
     const wchar_t* name; // under the game folder

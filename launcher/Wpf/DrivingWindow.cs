@@ -22,6 +22,23 @@ internal sealed class DrivingWindow : LauncherWindow
     private string? capturing;
     private DrivingCapture? capture;
     private DrivingWizard? wizard;
+    // Live input: the chosen device's axes, buttons and hats; rows whose bound control is in use
+    // light up; devices plugged in or out are picked up (as GRID2VR's live input window).
+    private readonly DrivingLive live = new();
+    private readonly Dictionary<string, Border> highlights = [];
+    private readonly StackPanel liveBody = new() { Width = 330 };
+    private readonly TextBlock liveTitle = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.Bold };
+    private readonly TextBlock liveState = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8) };
+    private readonly TextBlock liveButtons = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock liveHats = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock feedbackNote = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly Button test = new() { Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly DispatcherTimer feedbackTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly List<(int Index, AxisBar Bar, TextBlock Value)> liveAxes = [];
+    private Grid? liveAxesGrid;
+    private DrivingInput.Device? playing;
+    private bool rebuilding;
+    private int ticks;
 
     public DrivingWindow(DrivingControls current)
     {
@@ -38,6 +55,9 @@ internal sealed class DrivingWindow : LauncherWindow
         var deviceRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 8) };
         deviceRow.Children.Add(new TextBlock { Text = "Bind with", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
         deviceRow.Children.Add(device);
+        var refresh = new Button { Content = "Refresh devices", Margin = new Thickness(10, 0, 0, 0) };
+        refresh.Click += (_, _) => Reopen("Devices refreshed.");
+        deviceRow.Children.Add(refresh);
         System.Windows.Automation.AutomationProperties.SetName(device, "Bind with");
         body.Children.Add(deviceRow);
         var rule = new System.Windows.Shapes.Rectangle { Height = 3, Margin = new Thickness(0, 4, 0, 6) };
@@ -53,6 +73,12 @@ internal sealed class DrivingWindow : LauncherWindow
         foreach (var action in DrivingControls.Actions)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var highlight = new Border { Opacity = .22, Visibility = Visibility.Hidden, CornerRadius = new CornerRadius(2) };
+            highlight.SetResourceReference(Border.BackgroundProperty, "Red");
+            Grid.SetRow(highlight, row);
+            Grid.SetColumnSpan(highlight, 2);
+            grid.Children.Add(highlight);
+            highlights[action] = highlight;
             var name = new TextBlock { Text = action, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 3, 16, 3) };
             var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 12, 3) };
             shown[action] = label;
@@ -70,7 +96,17 @@ internal sealed class DrivingWindow : LauncherWindow
             }
             ++row;
         }
-        body.Children.Add(grid);
+        var liveRule = new System.Windows.Shapes.Rectangle { Width = 2, Margin = new Thickness(18, 4, 18, 4) };
+        liveRule.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Rule");
+        liveBody.Children.Add(new TextBlock { Text = "LIVE INPUT", FontFamily = (System.Windows.Media.FontFamily)FindResource("Display"), FontSize = 18, Margin = new Thickness(0, 0, 0, 4) });
+        liveBody.Children.Add(liveTitle);
+        liveState.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        liveBody.Children.Add(liveState);
+        var columns = new StackPanel { Orientation = Orientation.Horizontal };
+        columns.Children.Add(grid);
+        columns.Children.Add(liveRule);
+        columns.Children.Add(liveBody);
+        body.Children.Add(columns);
         body.Children.Add(status);
 
         var wizardButton = new Button { Content = "Set up with the wizard" };
@@ -104,11 +140,14 @@ internal sealed class DrivingWindow : LauncherWindow
         };
         save.Click += (_, _) => { controls.Enabled = enabled.IsChecked == true; DialogResult = true; };
         poll.Tick += (_, _) => Poll();
-        device.SelectionChanged += (_, _) => { Stop(); ShowBindings(); };
+        device.SelectionChanged += (_, _) => { if (rebuilding) return; Stop(); StopFeedback(); BuildLive(); ShowBindings(); };
+        test.Click += (_, _) => TestFeedback();
+        feedbackTimer.Tick += (_, _) => StopFeedback();
+        feedbackNote.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         enabled.IsChecked = controls.Enabled;
         PreviewKeyDown += OnKey;
         SourceInitialized += (_, _) => Open();
-        Closed += (_, _) => { poll.Stop(); input?.Dispose(); };
+        Closed += (_, _) => { poll.Stop(); StopFeedback(); input?.Dispose(); };
     }
 
     public DrivingControls Result => controls;
@@ -120,19 +159,143 @@ internal sealed class DrivingWindow : LauncherWindow
 
     private void Open()
     {
-        device.Items.Add(new DeviceChoice(null));
+        string? problem = null;
         try
         {
             input = new DrivingInput(new WindowInteropHelper(this).Handle);
-            foreach (var d in input.Devices) device.Items.Add(new DeviceChoice(d));
         }
         catch (Exception error) when (error is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
         {
-            ShowBindings("Controllers can't be read here (" + error.Message + "); keys can still be bound.");
+            problem = "Controllers can't be read here (" + error.Message + "); keys can still be bound.";
         }
-        device.SelectedIndex = device.Items.Count > 1 ? 1 : 0; // a controller first, when there is one
+        live.Reset(input);
+        // A device the bindings use first, then any controller, then the keyboard.
+        var used = controls.Bindings.Where(b => !b.Keyboard).Select(b => b.DeviceId).ToList();
+        FillDevices(input?.Devices.FirstOrDefault(d => used.Contains(d.Id, StringComparer.OrdinalIgnoreCase))?.Id ?? input?.Devices.FirstOrDefault()?.Id);
         poll.Start();
-        ShowBindings();
+        ShowBindings(problem);
+    }
+
+    // The "Bind with" list, choosing the device with this id (or the keyboard).
+    private void FillDevices(string? select)
+    {
+        rebuilding = true;
+        device.Items.Clear();
+        device.Items.Add(new DeviceChoice(null));
+        foreach (var d in input?.Devices ?? []) device.Items.Add(new DeviceChoice(d));
+        var index = select is null ? -1 : device.Items.Cast<DeviceChoice>().ToList().FindIndex(c => c.Device?.Id == select);
+        device.SelectedIndex = Math.Max(0, index);
+        rebuilding = false;
+        BuildLive();
+    }
+
+    // Devices plugged in or out (or Refresh devices): a new capture, the same device chosen if it is still there.
+    private void Reopen(string? message = null)
+    {
+        Stop();
+        StopFeedback();
+        var keep = Selected?.Id;
+        input?.Dispose();
+        input = null;
+        try { input = new DrivingInput(new WindowInteropHelper(this).Handle); }
+        catch (Exception error) when (error is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
+        {
+            message = "Controllers can't be read here (" + error.Message + "); keys can still be bound.";
+        }
+        live.Reset(input);
+        FillDevices(keep ?? input?.Devices.FirstOrDefault()?.Id);
+        ShowBindings(message ?? $"Devices changed: {Math.Max(0, device.Items.Count - 1)} controller(s) connected.");
+    }
+
+    private void BuildLive()
+    {
+        while (liveBody.Children.Count > 3) liveBody.Children.RemoveAt(3);
+        liveAxes.Clear();
+        liveAxesGrid = null;
+        if (Selected is not { } d)
+        {
+            liveTitle.Text = "Keyboard";
+            liveState.Text = "Hold a bound key: its action lights up on the left.";
+            return;
+        }
+        liveTitle.Text = d.Name;
+        var axes = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        axes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+        axes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
+        axes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+        var names = DrivingInput.AxisNames(d);
+        var row = 0;
+        for (var i = 0; i < 8; ++i)
+        {
+            if (names[i].Length == 0) continue;
+            axes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = new TextBlock { Text = names[i], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 2, 6, 2) };
+            var bar = new AxisBar(d.Xbox && i >= 4) { Height = 14, Margin = new Thickness(0, 3, 6, 3) };
+            var value = new TextBlock { Text = "—", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var (element, column) in new (UIElement, int)[] { (label, 0), (bar, 1), (value, 2) })
+            {
+                Grid.SetRow(element, row);
+                Grid.SetColumn(element, column);
+                axes.Children.Add(element);
+            }
+            liveAxes.Add((i, bar, value));
+            ++row;
+        }
+        liveAxesGrid = axes;
+        liveBody.Children.Add(axes);
+        liveBody.Children.Add(Line(d.Xbox ? "Buttons" : "Buttons (from 0)", liveButtons));
+        if (!d.Xbox) liveBody.Children.Add(Line("Hats", liveHats));
+        test.Content = d.Xbox ? "Test rumble" : "Test force feedback";
+        test.IsEnabled = input?.FeedbackAvailable == true;
+        liveBody.Children.Add(test);
+        feedbackNote.Text = "";
+        liveBody.Children.Add(feedbackNote);
+        UpdateLive();
+    }
+
+    private static StackPanel Line(string name, TextBlock value)
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+        line.Children.Add(new TextBlock { Text = name + ": ", FontWeight = FontWeights.Bold });
+        value.MaxWidth = 240;
+        (value.Parent as Panel)?.Children.Remove(value); // from the previous device's line
+        line.Children.Add(value);
+        return line;
+    }
+
+    private void UpdateLive()
+    {
+        if (input is not null && Selected is { } d)
+        {
+            var sample = live.Read(input, d);
+            liveState.Text = sample.Connected != 0 ? "Connected. Move or press anything on it." : "Not connected (switch it on, or Refresh devices).";
+            foreach (var (index, bar, value) in liveAxes)
+            {
+                var available = sample.Connected != 0 && (sample.Axes & (1u << index)) != 0 && float.IsFinite(sample.Values[index]);
+                bar.Set(available ? Math.Clamp(sample.Values[index], -1, 1) : 0, available);
+                value.Text = available ? Math.Clamp(sample.Values[index], -1, 1).ToString("+0%;−0%;0%", System.Globalization.CultureInfo.InvariantCulture) : "—";
+            }
+            liveButtons.Text = DrivingInput.ButtonsText(d, sample);
+            liveHats.Text = DrivingInput.HatsText(sample);
+        }
+        var active = live.ActiveActions(input, controls.Bindings, IsActive);
+        foreach (var (action, highlight) in highlights) highlight.Visibility = active.Contains(action) ? Visibility.Visible : Visibility.Hidden;
+    }
+
+    private void TestFeedback()
+    {
+        if (input is null || Selected is not { } d) return;
+        StopFeedback();
+        var result = input.Feedback(d, 1000);
+        feedbackNote.Text = DrivingInput.FeedbackMessage(d, result, result < 0 ? input.FeedbackError() : null, input.FeedbackShapeResults());
+        if (result == 1) { playing = d; feedbackTimer.Start(); }
+    }
+
+    private void StopFeedback()
+    {
+        feedbackTimer.Stop();
+        if (playing is not null && input is not null) input.Feedback(playing, 0);
+        playing = null;
     }
 
     private DrivingInput.Device? Selected => (device.SelectedItem as DeviceChoice)?.Device;
@@ -213,9 +376,13 @@ internal sealed class DrivingWindow : LauncherWindow
 
     private void Poll()
     {
-        if (capture is null || input is null || Selected is not { } d) return;
-        capture.Update(input.Read(d), Environment.TickCount64);
-        if (capture.Completed is { } binding) Captured(binding);
+        if (capture is not null && input is not null && Selected is { } d)
+        {
+            capture.Update(input.Read(d), Environment.TickCount64);
+            if (capture.Completed is { } binding) Captured(binding);
+        }
+        if (++ticks % 3 == 0) UpdateLive();
+        if (capture is null && capturing is null && wizard is null && live.DevicesChanged(input)) Reopen();
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -227,5 +394,40 @@ internal sealed class DrivingWindow : LauncherWindow
         if (key == Key.Enter && wizard is not null) { wizard.Finish(); NextWizardStep(); return; }
         if (Selected is null && DrivingControls.KeyInput(KeyInterop.VirtualKeyFromKey(key), Keyboard.Modifiers != ModifierKeys.None) is { } input)
             Captured(new DrivingBinding { Action = capturing, DeviceId = KeyboardId, Device = "Keyboard", DeviceType = "keyboard", Input = input });
+    }
+}
+
+// An axis as a bar: from the middle for sticks and wheels, from the left for triggers (positive).
+internal sealed class AxisBar(bool positive) : FrameworkElement
+{
+    private float value;
+    private bool available;
+
+    public void Set(float sample, bool on)
+    {
+        if (value == sample && available == on) return;
+        value = sample;
+        available = on;
+        InvalidateVisual();
+    }
+
+    protected override Size MeasureOverride(Size constraint) => new(double.IsInfinity(constraint.Width) ? 160 : constraint.Width, 14);
+
+    protected override void OnRender(System.Windows.Media.DrawingContext context)
+    {
+        var width = ActualWidth;
+        var height = ActualHeight;
+        if (width < 4 || height < 4) return;
+        var field = TryFindResource("Field") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.White;
+        var rule = TryFindResource("Rule") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Gray;
+        var red = TryFindResource("Red") as System.Windows.Media.Brush ?? System.Windows.Media.Brushes.Red;
+        var pen = new System.Windows.Media.Pen(rule, 1);
+        context.DrawRectangle(field, pen, new Rect(.5, .5, width - 1, height - 1));
+        var origin = positive ? 1 : width / 2;
+        if (!positive) context.DrawLine(pen, new Point(origin, 1), new Point(origin, height - 1));
+        if (!available) return;
+        var position = 1 + (positive ? Math.Max(0, value) : (value + 1) / 2) * (width - 2);
+        var left = Math.Min(origin, position);
+        context.DrawRectangle(red, null, new Rect(left, 2, Math.Max(1, Math.Abs(position - origin)), height - 4));
     }
 }
