@@ -26,9 +26,25 @@ internal static class Program
     }
 
     // DiRT1VR.exe --launch [--flat] [--game <folder>] [--runtime Default|VDXR|SteamVR|Oculus|Other]
-    // [--runtime-manifest <json>]: one session without the window, with the saved settings for the
-    // rest (--runtime-manifest alone means Other). Exit code: the game's, 2 when VR did not start,
-    // 3 when the session could not start.
+    // [--runtime-manifest <json>] [--set <Setting>=<value>]...: one session without the window, with
+    // the saved settings for the rest (--runtime-manifest alone means Other). --set changes one
+    // launcher setting (a bool, number or text property of settings.json, e.g. SkipIntro=false) for
+    // this session only; nothing is saved. Exit code: the game's, 2 when VR did not start, 3 when the
+    // session could not start, 4 when DiRT crashed.
+    private static bool SetOnce(LauncherSettings settings, string assignment)
+    {
+        var parts = assignment.Split('=', 2);
+        var property = parts.Length == 2 ? typeof(LauncherSettings).GetProperty(parts[0].Trim()) : null;
+        if (property is null || !property.CanWrite) return false;
+        var text = parts[1].Trim();
+        object? value = property.PropertyType == typeof(bool) ? bool.TryParse(text, out var b) ? b : null
+            : property.PropertyType == typeof(int) ? int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null
+            : property.PropertyType == typeof(string) ? text : null;
+        if (value is null) return false;
+        property.SetValue(settings, value);
+        return true;
+    }
+
     private static int Launch(string[] args)
     {
         var settings = LauncherSettings.Load();
@@ -38,7 +54,7 @@ internal static class Program
         OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest;
         for (var i = 0; i < args.Length; ++i)
         {
-            if (args[i] is "--runtime" or "--game" or "--runtime-manifest" && i + 1 >= args.Length) return 3;
+            if (args[i] is "--runtime" or "--game" or "--runtime-manifest" or "--set" && i + 1 >= args.Length) return 3;
             string Value() => ++i < args.Length ? args[i] : throw new ArgumentException($"{args[i - 1]} needs a value.");
             switch (args[i])
             {
@@ -49,6 +65,7 @@ internal static class Program
                     runtime = OpenXrRuntimes.Choices.FirstOrDefault(c => c.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? "?";
                     break;
                 case "--runtime-manifest": OpenXrRuntimes.OtherManifest = Path.GetFullPath(Value()); runtime = OpenXrRuntimes.Other; break;
+                case "--set": if (!SetOnce(settings, Value())) return 3; break;
                 default: return 3;
             }
         }
