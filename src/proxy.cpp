@@ -11,6 +11,7 @@
 // Direct3DCreate9 is intercepted. Without DIRT1VR_ACTIVE=1 that call goes straight to Windows.
 // The structure follows rFactor1VR's proxy (src/proxy.cpp there).
 
+namespace dirt1vr::direct_start { bool Requested() noexcept; void Install() noexcept; }
 #ifdef DIRT1VR_TEST_HOOKS
 namespace dirt1vr::test_pad { void Install() noexcept; }
 namespace dirt1vr::fe_watch { void Install() noexcept; }
@@ -129,11 +130,12 @@ static void OnGameCodeReady() {
     test_pad::Install();
     fe_watch::Install();
 #endif
-    if(GetConfig().vr) input::Install(); // the settings panel's keys stay away from the game
+    if(GetConfig().vr || direct_start::Requested()) input::Install(); // the settings panel's keys stay away from the game; the direct start's go to it
     probe::Install();
     window_pause::Install();
     cockpit_start::Install();
     startup_movies::Install();
+    direct_start::Install();
     pad_rumble::Install();
     eye_resolution::Install();
     stereo::Install();

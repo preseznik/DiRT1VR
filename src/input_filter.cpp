@@ -13,6 +13,8 @@ DeviceStateFn realDeviceState{};
 DeviceDataFn realDeviceData{};
 StateFilter testState{};
 DataFilter testData{};
+StateFilter menuState{};
+DataFilter menuData{};
 
 std::mutex lock;
 IDirectInputDevice8A* keyboards[4]{};
@@ -37,6 +39,7 @@ HRESULT STDMETHODCALLTYPE HookDeviceState(IDirectInputDevice8A* device, DWORD si
     HRESULT hr = realDeviceState(device, size, data);
     if(size != 256 || !data || !IsKeyboard(device)) return hr;
     if(testState) hr = testState(device, data, hr);
+    if(menuState) hr = menuState(device, data, hr);
     if(SUCCEEDED(hr)) {
         BYTE* keys = static_cast<BYTE*>(data);
         for(unsigned dik = 0; dik < 256; ++dik)
@@ -50,6 +53,7 @@ HRESULT STDMETHODCALLTYPE HookDeviceData(IDirectInputDevice8A* device, DWORD siz
     HRESULT hr = realDeviceData(device, size, data, count, flags);
     if(!data || !count || size != sizeof(DIDEVICEOBJECTDATA) || (flags & DIGDD_PEEK) || !IsKeyboard(device)) return hr;
     if(testData) hr = testData(device, data, count, capacity, hr);
+    if(menuData) hr = menuData(device, data, count, capacity, hr);
     if(SUCCEEDED(hr)) {
         DWORD kept = 0;
         for(DWORD i = 0; i < *count; ++i)
@@ -64,6 +68,11 @@ HRESULT STDMETHODCALLTYPE HookDeviceData(IDirectInputDevice8A* device, DWORD siz
 void SetTestFilters(StateFilter state, DataFilter data) noexcept {
     testState = state;
     testData = data;
+}
+
+void SetMenuFilters(StateFilter state, DataFilter data) noexcept {
+    menuState = state;
+    menuData = data;
 }
 
 bool Install() noexcept {

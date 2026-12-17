@@ -14,6 +14,8 @@ namespace dirt1vr::input {
 using StateFilter = HRESULT (*)(IDirectInputDevice8A* device, void* state, HRESULT hr);
 using DataFilter = HRESULT (*)(IDirectInputDevice8A* device, DIDEVICEOBJECTDATA* data, DWORD* count, DWORD capacity, HRESULT hr);
 void SetTestFilters(StateFilter state, DataFilter data) noexcept;
+// The direct start's menu keys (direct_start.cpp), the same way, in every build.
+void SetMenuFilters(StateFilter state, DataFilter data) noexcept;
 
 // Hooks the keyboard once (any thread, before the game makes its devices). False if it cannot.
 bool Install() noexcept;
