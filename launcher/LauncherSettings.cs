@@ -63,6 +63,8 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_START_VIEW"] = StartView == "head-cam" ? "head-cam" : "dashboard";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
         environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
+        if (DirectStart && DirectStartEvent.Split('|') is { Length: 5 } parts && parts.All(p => p.Length > 0))
+            environment["DIRT1VR_DIRECT_START"] = DirectStartEvent + "|" + Number(Math.Clamp(DirectStartLaps, 1, 5));
         foreach (var (name, value) in VrApiLayers.Environment(DisabledLayers)) environment[name] = value;
         if (!string.IsNullOrEmpty(RecenterDevice) && RecenterButton is >= 1 and <= 32)
             environment["DIRT1VR_RECENTER_BUTTON"] = $"{RecenterDevice}|{Number(RecenterButton)}";
@@ -70,6 +72,10 @@ internal sealed class LauncherSettings
     }
     public bool LargeAddressAware { get; set; } = true;
     public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
+    // Direct start: the mod walks DiRT's menus into this Rally World single race (discipline|country|track|class|car).
+    public bool DirectStart { get; set; }
+    public string DirectStartEvent { get; set; } = "";
+    public int DirectStartLaps { get; set; } = 3;
     public bool SimpleView { get; set; } // the launcher shows only the game folder, runtime, resolution, HUD distance and Launch
     public string Runtime { get; set; } = OpenXrRuntimes.Default;
     public string? OtherRuntimeManifest { get; set; }

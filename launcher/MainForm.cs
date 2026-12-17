@@ -56,6 +56,19 @@ internal sealed class MainForm : Form
         Items = { "0: basic", "1: more", "2: more still", "3: full (SimHub and most tools)" } };
     private readonly Label telemetryNote = new() { AutoSize = true };
     private GameTelemetry? telemetryRead; // what the game's file held when it was read
+    private readonly CheckBox directStart = new() { Text = "Start straight into this Rally World race", AutoSize = true };
+    private readonly ComboBox dsDiscipline = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly ComboBox dsCountry = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly ComboBox dsTrack = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly ComboBox dsClass = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly ComboBox dsCar = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly NumericUpDown dsLaps = new() { Minimum = 1, Maximum = 5, Value = 3, Width = 60 };
+    private readonly Button dsScan = new() { Text = "Read my Rally World lists", AutoSize = true };
+    private readonly Label dsNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
+    private List<RallyDiscipline> rallyWorld = [];
+    private bool dsFilling;
+    // A list entry: DiRT's database name, shown readable.
+    private sealed record Choice(string Id) { public override string ToString() => RallyWorld.Pretty(Id); }
     private readonly CheckBox simpleView = new() { Text = "Simple view", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 7, 3, 3) };
     // What the simple view keeps: these controls (and their row labels), in these sections.
     private readonly HashSet<Control> simpleControls = [];
@@ -207,6 +220,22 @@ internal sealed class MainForm : Form
         Span(telemetryTable, telemetryNote);
         telemetryOn.CheckedChanged += (_, _) => { if (telemetryOn.Checked && telemetryData.SelectedIndex == 0) telemetryData.SelectedIndex = 3; };
 
+        // Direct start
+        var directTable = Table();
+        Span(directTable, directStart, "The mod presses the menu keys for you: title screen, main menu, Rally World, the race below, into the race. Keep your hands off the keyboard until it loads (about a minute). VR and monitor.");
+        Row(directTable, "Discipline", dsDiscipline, "Rally World's disciplines your save has.");
+        Row(directTable, "Country", dsCountry, "Where the event is.");
+        Row(directTable, "Track", dsTrack, "The stage or circuit.");
+        Row(directTable, "Car class", dsClass, "The class, then the car.");
+        Row(directTable, "Car", dsCar, "Your car (its first livery).");
+        Row(directTable, "Laps", dsLaps, "For circuit races; stages ignore it.");
+        Span(directTable, dsScan, "Starts DiRT on the monitor, reads the single race lists your save offers (they grow as you unlock events) and closes it again: about a minute.");
+        Span(directTable, dsNote);
+        dsScan.Click += async (_, _) => await Launch(vr: false, scan: true);
+        dsDiscipline.SelectedIndexChanged += (_, _) => FillDirectStart(dsDiscipline);
+        dsCountry.SelectedIndexChanged += (_, _) => FillDirectStart(dsCountry);
+        dsClass.SelectedIndexChanged += (_, _) => FillDirectStart(dsClass);
+
         // Profiles
         var profileTable = Table();
         Row(profileTable, "Profile", profiles, "Type a name and Save to keep the VR settings above under it; pick one and Load to use it again.");
@@ -242,7 +271,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Direct start", directTable), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -504,6 +533,7 @@ internal sealed class MainForm : Form
         startView.SelectedIndex = settings.StartView == "head-cam" ? 1 : 0;
         largeAddressAware.Checked = settings.LargeAddressAware;
         skipIntro.Checked = settings.SkipIntro;
+        ShowDirectStart();
         steadyCockpit.Checked = settings.SteadyCockpit;
         diagnostics.Checked = settings.Diagnostics;
         recenterKey.Value = new Shortcut(settings.RecenterKey, settings.RecenterMods);
@@ -600,6 +630,7 @@ internal sealed class MainForm : Form
         settings.StartView = startView.SelectedIndex == 1 ? "head-cam" : "dashboard";
         settings.LargeAddressAware = largeAddressAware.Checked;
         settings.SkipIntro = skipIntro.Checked;
+        CollectDirectStart();
         settings.SteadyCockpit = steadyCockpit.Checked;
         settings.Diagnostics = diagnostics.Checked;
         (settings.RecenterKey, settings.RecenterMods) = (recenterKey.Value.Key, recenterKey.Value.Mods);
@@ -760,7 +791,58 @@ internal sealed class MainForm : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "Telemetry not changed: " + error.Message; }
     }
 
-    private async Task Launch(bool vr)
+    private void ShowDirectStart()
+    {
+        rallyWorld = RallyWorld.Load();
+        dsLaps.Value = Math.Clamp(settings.DirectStartLaps, 1, 5);
+        var saved = settings.DirectStartEvent.Split('|');
+        string Saved(int i) => saved.Length == 5 ? saved[i] : "";
+        dsFilling = true;
+        Fill(dsDiscipline, rallyWorld.Select(d => d.Id), Saved(0));
+        dsFilling = false;
+        FillDirectStart(dsDiscipline, saved.Length == 5 ? saved : null);
+        directStart.Checked = settings.DirectStart && rallyWorld.Count > 0;
+        foreach (Control c in new Control[] { directStart, dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps }) c.Enabled = rallyWorld.Count > 0;
+        dsNote.Text = rallyWorld.Count > 0
+            ? $"From your save's lists ({File.GetLastWriteTime(RallyWorld.PathName):d}). Read them again after you unlock more."
+            : "Read your Rally World lists first: they depend on what your save has unlocked.";
+    }
+
+    private static void Fill(ComboBox box, IEnumerable<string> ids, string? select)
+    {
+        box.Items.Clear();
+        foreach (var id in ids) box.Items.Add(new Choice(id));
+        var index = box.Items.Cast<Choice>().ToList().FindIndex(c => c.Id == select);
+        box.SelectedIndex = box.Items.Count == 0 ? -1 : Math.Max(0, index);
+    }
+
+    // The lists after `changed` follow it (keeping the saved picks when they are there).
+    private void FillDirectStart(ComboBox changed, string[]? saved = null)
+    {
+        if (dsFilling) return;
+        dsFilling = true;
+        var discipline = rallyWorld.FirstOrDefault(d => d.Id == (dsDiscipline.SelectedItem as Choice)?.Id);
+        if (changed == dsDiscipline)
+        {
+            Fill(dsCountry, discipline?.Countries.Select(c => c.Id) ?? [], saved?[1]);
+            Fill(dsClass, discipline?.Classes.Select(c => c.Id) ?? [], saved?[3]);
+        }
+        if (changed == dsDiscipline || changed == dsCountry)
+            Fill(dsTrack, discipline?.Countries.FirstOrDefault(c => c.Id == (dsCountry.SelectedItem as Choice)?.Id)?.Tracks ?? [], saved?[2]);
+        if (changed == dsDiscipline || changed == dsClass)
+            Fill(dsCar, discipline?.Classes.FirstOrDefault(c => c.Id == (dsClass.SelectedItem as Choice)?.Id)?.Cars ?? [], saved?[4]);
+        dsFilling = false;
+    }
+
+    private void CollectDirectStart()
+    {
+        settings.DirectStartLaps = (int)dsLaps.Value;
+        var picks = new[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar }.Select(b => (b.SelectedItem as Choice)?.Id ?? "").ToArray();
+        if (picks.All(p => p.Length > 0)) settings.DirectStartEvent = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
+        if (rallyWorld.Count > 0) settings.DirectStart = directStart.Checked;
+    }
+
+    private async Task Launch(bool vr, bool scan = false)
     {
         Collect();
         settings.Save();
@@ -769,13 +851,20 @@ internal sealed class MainForm : Form
             status.Text = telemetryProblem;
             return;
         }
-        launchVr.Enabled = launchFlat.Enabled = restore.Enabled = false;
+        launchVr.Enabled = launchFlat.Enabled = restore.Enabled = dsScan.Enabled = false;
         var progress = new Progress<string>(text => status.Text = text);
         try
         {
             var request = new SessionRequest(settings.GameFolder ?? "", vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
-                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, settings.RendererEnvironment(), settings.Runtime);
+                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(scan), settings.Runtime);
+            if (scan) status.Text = "Reading your Rally World lists: DiRT starts, walks its menus and closes (about a minute; keep your hands off the keyboard).";
             var result = await GameSession.RunAsync(request, progress);
+            if (scan)
+            {
+                ShowDirectStart();
+                status.Text = rallyWorld.Count > 0 ? $"Read {rallyWorld.Count} disciplines from your Rally World. Pick the race under Direct start." : "Could not read the Rally World lists: see the logs.";
+                return;
+            }
             status.Text = (result.VrProblem is { } problem ? problem + " " : "") + (result.Crash is { } crash ? crash + " " : "")
                 + (result.VrProblem is null && result.Crash is null ? "Finished. " : "") + "The original files are back.";
         }
@@ -785,6 +874,7 @@ internal sealed class MainForm : Form
         }
         finally
         {
+            dsScan.Enabled = true;
             // What the in-game settings panel saved during the session.
             if (settings.MergePanel())
             {
@@ -794,6 +884,16 @@ internal sealed class MainForm : Form
             ShowSeats();
             Check();
         }
+    }
+
+    private Dictionary<string, string> Renderer(bool scan)
+    {
+        var renderer = settings.RendererEnvironment();
+        if (!scan) return renderer;
+        renderer.Remove("DIRT1VR_DIRECT_START");
+        Directory.CreateDirectory(Path.GetDirectoryName(RallyWorld.PathName)!);
+        renderer["DIRT1VR_DIRECT_SCAN"] = RallyWorld.PathName;
+        return renderer;
     }
 
     private void ShowPlacement()

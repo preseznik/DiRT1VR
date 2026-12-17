@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Direct start (launcher): straight from the title screen into a Rally World single race you
+  pick (discipline, country, track, car class, car, laps). DiRT 1 has no start option for this, so
+  the mod walks the menus itself (title, main menu, Rally World, each list by its name) in about a
+  minute; the lists come from your save (**Read my Rally World lists**). In VR and on the monitor.
+
 ## 0.1.6
 
 - Controller rumble strength (launcher, Controls): 100-400 % of the game's own rumble, which is

@@ -166,9 +166,10 @@ void Press(int dik, const char* what) {
     Log("direct start: %s", what);
     Sleep(260); // held, then released (the data filter reports both)
     key = 0;
-    Sleep(120);
+    Sleep(700); // DiRT's menus drop a key that comes less than about a second after the last
+
 }
-constexpr int kEnter = 0x1C, kRight = 0xCD, kLeft = 0xCB, kUp = 0xC8, kDown = 0xD0;
+constexpr int kEscape = 0x01, kEnter = 0x1C, kRight = 0xCD, kLeft = 0xCB, kUp = 0xC8, kDown = 0xD0;
 
 bool WaitFor(bool (*ready)(), unsigned ms) {
     for(ULONGLONG end = GetTickCount64() + ms; GetTickCount64() < end; Sleep(100))
@@ -177,14 +178,29 @@ bool WaitFor(bool (*ready)(), unsigned ms) {
 }
 
 // Moves the focused list to position `want`; true when its datum says so.
+// The focused list should be `list` (FocusRow just pressed Down to it). A press that changes
+// nothing means a key was lost (DiRT drops keys while a pane animates): the focus is still on the
+// row above, so that press changed the list above or, on the pane's title, switched panes. The
+// opposite key undoes it, then Down again.
 bool SetPosition(List list, int want) {
+    int recoveries = 0;
     for(int tries = 0; tries < 60; ++tries) {
         const int now = Value(datums[list]);
         if(now == want) return true;
         if(now < 0) return false;
-        Press(want > now ? kRight : kLeft, want > now ? "Right" : "Left");
-        for(int i = 0; i < 10 && Value(datums[list]) == now; ++i) Sleep(80);
+        const bool right = want > now;
+        Press(right ? kRight : kLeft, right ? "Right" : "Left");
+        for(int i = 0; i < 14 && Value(datums[list]) == now; ++i) Sleep(80);
         Sleep(250); // the lists after it are rebuilt
+        if(Value(datums[list]) == now) {
+            if(++recoveries > 5) return false;
+            Log("direct start: %s did not move: undoing and Down again", kDatumNames[list]);
+            Sleep(1200);
+            Press(right ? kLeft : kRight, right ? "Left (undo)" : "Right (undo)");
+            Sleep(1500);
+            Press(kDown, "Down");
+            Sleep(800);
+        }
     }
     return Value(datums[list]) == want;
 }
@@ -224,19 +240,25 @@ bool ToRallyWorld() {
     }
     Log("direct start: signed in");
     Sleep(12000); // the main menu settles (it takes no keys while it flies in)
-    const unsigned before = lapsSets;
-    Press(kRight, "Right (main menu)");
-    Sleep(500);
-    Press(kRight, "Right (main menu)");
-    Sleep(500);
-    Press(kEnter, "Enter (Rally World)");
+    // Main menu: Rally World is two tiles right of where it starts. A Right that DiRT drops lands
+    // the Enter on the tile before it (Statistics): back out, one more Right, Enter again.
     static unsigned mark;
-    mark = before;
-    if(!WaitFor([] { return lapsSets != mark; }, 15000)) {
-        Log("direct start: Rally World did not open");
-        return false;
+    mark = lapsSets;
+    Press(kRight, "Right (main menu)");
+    Press(kRight, "Right (main menu)");
+    Press(kEnter, "Enter (Rally World)");
+    for(int retry = 0; !WaitFor([] { return lapsSets != mark; }, 8000); ++retry) {
+        if(retry == 3) {
+            Log("direct start: Rally World did not open");
+            return false;
+        }
+        Log("direct start: Rally World did not open: back, Right, Enter");
+        Press(kEscape, "Escape");
+        Sleep(2500);
+        Press(kRight, "Right (main menu)");
+        Press(kEnter, "Enter (Rally World)");
     }
-    Sleep(4000); // the pane flies in
+    Sleep(6000); // the pane flies in
     focus = -1;
     return true;
 }

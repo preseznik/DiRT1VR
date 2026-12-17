@@ -86,6 +86,7 @@ game folder, VR runtime, VR resolution and HUD distance.
 | Seat positions | The seat per car (reset one or all) |
 | Controls | Controller rumble strength (100-400 % of the game's own), recentre, settings panel, 3D / flat, frame rate and 3D screenshot keys, recentre button |
 | Telemetry | DiRT's own UDP telemetry for motion rigs and dashboards (SimHub): on/off, address, port, detail (extradata; 3 is the full 148-byte packet). Written into the game's `hardware_settings_config.xml` (`<motion>`) at launch, kept there |
+| Direct start | Straight from the title screen into a Rally World single race: discipline, country, track, car class, car, laps, picked from your save's own lists (**Read my Rally World lists** starts DiRT on the monitor for about a minute to read them into `%LOCALAPPDATA%\DiRT1VR\rallyworld.json`). The mod presses the menu keys for you; keep your hands off the keyboard until the race loads |
 | Profiles | Named sets of the VR settings (Save, Load, Delete; Import/Export as .json), e.g. one per headset; not the game folder, runtime or OpenXR add-ons |
 | Logs | Diagnostic logging, Open logs |
 | Updates | Check at startup, experimental releases, Check now, Download and install |

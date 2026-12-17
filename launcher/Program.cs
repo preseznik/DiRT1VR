@@ -26,11 +26,12 @@ internal static class Program
     }
 
     // DiRT1VR.exe --launch [--flat] [--game <folder>] [--runtime Default|VDXR|SteamVR|Oculus|Other]
-    // [--runtime-manifest <json>] [--set <Setting>=<value>]...: one session without the window, with
+    // [--runtime-manifest <json>] [--set <Setting>=<value>]... [--scan <file>]: one session without the window, with
     // the saved settings for the rest (--runtime-manifest alone means Other). --set changes one
     // launcher setting (a bool, number or text property of settings.json, e.g. SkipIntro=false) for
     // this session only; nothing is saved. Exit code: the game's, 2 when VR did not start, 3 when the
-    // session could not start, 4 when DiRT crashed.
+    // session could not start, 4 when DiRT crashed. --scan: the mod reads the player's Rally World lists
+    // into <file> (the Direct start section's rallyworld.json) and closes DiRT, instead of a direct start.
     private static bool SetOnce(LauncherSettings settings, string assignment)
     {
         var parts = assignment.Split('=', 2);
@@ -51,10 +52,11 @@ internal static class Program
         var vr = true;
         var game = settings.GameFolder ?? GameInstall.Detect();
         var runtime = settings.Runtime;
+        string? scan = null;
         OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest;
         for (var i = 0; i < args.Length; ++i)
         {
-            if (args[i] is "--runtime" or "--game" or "--runtime-manifest" or "--set" && i + 1 >= args.Length) return 3;
+            if (args[i] is "--runtime" or "--game" or "--runtime-manifest" or "--set" or "--scan" && i + 1 >= args.Length) return 3;
             string Value() => ++i < args.Length ? args[i] : throw new ArgumentException($"{args[i - 1]} needs a value.");
             switch (args[i])
             {
@@ -66,6 +68,7 @@ internal static class Program
                     break;
                 case "--runtime-manifest": OpenXrRuntimes.OtherManifest = Path.GetFullPath(Value()); runtime = OpenXrRuntimes.Other; break;
                 case "--set": if (!SetOnce(settings, Value())) return 3; break;
+                case "--scan": scan = Path.GetFullPath(Value()); break;
                 default: return 3;
             }
         }
@@ -73,7 +76,7 @@ internal static class Program
         try
         {
             var request = new SessionRequest(game, vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
-                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, settings.RendererEnvironment(), runtime);
+                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(settings, scan), runtime);
             var result = GameSession.RunAsync(request, new Progress<string>()).GetAwaiter().GetResult();
             return result.VrProblem is not null ? 2 : result.Crash is not null ? 4 : result.ExitCode;
         }
@@ -81,6 +84,15 @@ internal static class Program
         {
             return 3;
         }
+    }
+
+    private static Dictionary<string, string> Renderer(LauncherSettings settings, string? scan)
+    {
+        var renderer = settings.RendererEnvironment();
+        if (scan is null) return renderer;
+        renderer.Remove("DIRT1VR_DIRECT_START");
+        renderer["DIRT1VR_DIRECT_SCAN"] = scan;
+        return renderer;
     }
 
     private static int RecoverAll()
