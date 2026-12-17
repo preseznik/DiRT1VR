@@ -1,0 +1,366 @@
+#include "common.h"
+#include "vr_screen.h"
+#include "stereo.h"
+#include "scene_probe.h"
+#include "window_present.h"
+#include <intrin.h>
+#include <MinHook.h>
+#include <initguid.h> // defines IID_IDirect3DDevice9On12 in this file
+#include <d3d9on12.h>
+#include <tlhelp32.h>
+#include <algorithm>
+#include <iterator>
+#include <mutex>
+
+extern "C" {
+extern const unsigned dirt1vr_slot_d3d9_CreateDevice, dirt1vr_slot_dev_Reset, dirt1vr_slot_dev_Present,
+    dirt1vr_slot_dev_SetRenderTarget, dirt1vr_slot_d3d9_GetAdapterModeCount, dirt1vr_slot_d3d9_EnumAdapterModes;
+}
+
+// The game's Direct3D 9 device: CreateDevice, Reset and Present are hooked through their vtable
+// slots (vtable_slots.c). Present drives the VR frame loop; Reset releases what the VR module
+// owns in D3DPOOL_DEFAULT. A cut-down rFactor1VR d3d9_trace.cpp; per-call tracing comes later,
+// with the analysis of DiRT's renderer.
+namespace dirt1vr {
+namespace {
+
+template<class T> T Slot(void* object, unsigned index) {
+    return reinterpret_cast<T>((*static_cast<void***>(object))[index]);
+}
+
+bool Hook(void* target, void* detour, void** original, const char* name) {
+    if(MH_CreateHook(target, detour, original) != MH_OK || MH_QueueEnableHook(target) != MH_OK) {
+        Log("hook %s at %p FAILED", name, target);
+        return false;
+    }
+    return true;
+}
+
+bool ApplyHooks() {
+    const MH_STATUS status = MH_ApplyQueued();
+    if(status != MH_OK) Log("MH_ApplyQueued failed: %d", status);
+    return status == MH_OK;
+}
+
+using CreateDeviceFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
+using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
+using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+using SetRenderTargetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
+CreateDeviceFn realCreateDevice{};
+ResetFn realReset{};
+PresentFn realPresent{};
+SetRenderTargetFn realSetRenderTarget{};
+bool on12Requested = false;
+IDirect3DDevice9* gameDevice{}; // not referenced: the game owns it
+LARGE_INTEGER frequency{}, lastPresent{};
+double intervalSum = 0, intervalWorst = 0;
+unsigned intervalCount = 0;
+
+void LogPresentParameters(const char* what, const D3DPRESENT_PARAMETERS* p) {
+    if(!p) return;
+    Log("%s: back buffer %ux%u fmt %d count %u ms %d/%lu swap %d window %p windowed %d depth %d fmt %d flags %lx refresh %u interval %x",
+        what, p->BackBufferWidth, p->BackBufferHeight, p->BackBufferFormat, p->BackBufferCount, p->MultiSampleType,
+        p->MultiSampleQuality, p->SwapEffect, static_cast<void*>(p->hDeviceWindow), p->Windowed,
+        p->EnableAutoDepthStencil, p->AutoDepthStencilFormat, p->Flags, p->FullScreen_RefreshRateInHz,
+        p->PresentationInterval);
+}
+
+HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* p) {
+    LogPresentParameters("Reset request", p);
+    vr::OnReset();
+    stereo::OnReset();
+    window_present::OnReset();
+    const HRESULT hr = realReset(device, p);
+    InterlockedIncrement(&GetCounters().resets);
+    Log("Reset -> %08lx", hr);
+    return hr;
+}
+
+// Stall watch: when no Present has returned for 4 s (after the first), logs once where the
+// presenting thread is: its instruction pointer and the code addresses on its stack, by module.
+volatile LONG presentPhase = 0; // 1 VR frame loop, 2 real Present, 0 between Presents
+DWORD presentThreadId = 0;
+volatile ULONGLONG lastPresentTick = 0;
+
+void LogThreadStack(DWORD threadId, const char* why) {
+    HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, threadId);
+    if(!thread) return;
+    if(SuspendThread(thread) == DWORD(-1)) { CloseHandle(thread); return; }
+    CONTEXT context{};
+    context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    char text[1600]{};
+    int used = 0;
+    if(GetThreadContext(thread, &context)) {
+        auto describe = [&](uintptr_t address) {
+            HMODULE module{};
+            char name[MAX_PATH]{};
+            if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   reinterpret_cast<LPCSTR>(address), &module) ||
+               !GetModuleFileNameA(module, name, MAX_PATH))
+                return false;
+            const char* base = strrchr(name, '\\');
+            HMODULE self{};
+            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(&LogThreadStack), &self);
+            used += sprintf_s(text + used, sizeof text - used, " %s+%X",
+                              module == self ? "proxy" : (base ? base + 1 : name),
+                              unsigned(address - reinterpret_cast<uintptr_t>(module)));
+            return true;
+        };
+        describe(context.Eip);
+        MEMORY_BASIC_INFORMATION region{};
+        VirtualQuery(reinterpret_cast<void*>(context.Esp), &region, sizeof region);
+        const uintptr_t end = reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
+        int found = 0;
+        for(uintptr_t at = context.Esp; at + 4 <= end && found < 40 && used < int(sizeof text) - 80; at += 4) {
+            const uintptr_t value = *reinterpret_cast<const uintptr_t*>(at);
+            MEMORY_BASIC_INFORMATION target{};
+            if(value < 0x10000 || !VirtualQuery(reinterpret_cast<void*>(value), &target, sizeof target) ||
+               !(target.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE | PAGE_EXECUTE_READWRITE)))
+                continue;
+            if(describe(value)) ++found;
+        }
+    }
+    ResumeThread(thread);
+    CloseHandle(thread);
+    Log("%s: thread %lu at%s", why, threadId, text);
+    LogFlush();
+}
+
+DWORD WINAPI StallWatch(void*) {
+    bool reported = false;
+    for(;;) {
+        Sleep(500);
+        const ULONGLONG last = lastPresentTick;
+        if(!last) continue;
+        const bool stalled = GetTickCount64() - last > 4000;
+        if(stalled && !reported) {
+            char why[80];
+            sprintf_s(why, "stall: no Present for %llu ms (phase %ld)", GetTickCount64() - last, presentPhase);
+            LogThreadStack(presentThreadId, why);
+            HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            THREADENTRY32 entry{sizeof entry};
+            for(BOOL more = Thread32First(snapshot, &entry); more; more = Thread32Next(snapshot, &entry))
+                if(entry.th32OwnerProcessID == GetCurrentProcessId() && entry.th32ThreadID != presentThreadId &&
+                   entry.th32ThreadID != GetCurrentThreadId())
+                    LogThreadStack(entry.th32ThreadID, "stall: other thread");
+            CloseHandle(snapshot);
+            reported = true;
+        } else if(!stalled) {
+            reported = false;
+        }
+    }
+}
+
+HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
+    if(!presentThreadId) {
+        presentThreadId = GetCurrentThreadId();
+        if(HANDLE watch = CreateThread(nullptr, 0, &StallWatch, nullptr, 0, nullptr)) CloseHandle(watch);
+    }
+    presentPhase = 1;
+    probe::OnPresent(device);
+    stereo::BeforePresent(device);
+    vr::OnPresent(device);
+    presentPhase = 2;
+    const HRESULT hr = !a && !b && !w && !r && window_present::Present(device) ? D3D_OK : realPresent(device, a, b, w, r);
+    presentPhase = 0;
+    lastPresentTick = GetTickCount64();
+    const LONG presents = InterlockedIncrement(&GetCounters().presents);
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    if(lastPresent.QuadPart) {
+        const double interval = 1000.0 * double(now.QuadPart - lastPresent.QuadPart) / double(frequency.QuadPart);
+        intervalSum += interval;
+        intervalWorst = (std::max)(intervalWorst, interval);
+        ++intervalCount;
+    }
+    lastPresent = now;
+    if(presents == 1) Log("first Present -> %08lx", hr);
+    if(intervalCount == 600) {
+        Log("frames %ld: average %.2f ms, worst %.2f ms", presents, intervalSum / intervalCount, intervalWorst);
+        intervalSum = intervalWorst = 0;
+        intervalCount = 0;
+        LogFlush();
+    }
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE HookSetRenderTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* surface) {
+    probe::OnSetRenderTarget(device, index, surface, _ReturnAddress());
+    return realSetRenderTarget(device, index, surface);
+}
+
+void HookDevice(IDirect3DDevice9* device) {
+    static bool done = false;
+    if(done) return;
+    done = true;
+    QueryPerformanceFrequency(&frequency);
+    const bool reset = Hook(Slot<void*>(device, dirt1vr_slot_dev_Reset), reinterpret_cast<void*>(&HookReset),
+                            reinterpret_cast<void**>(&realReset), "Reset");
+    const bool present = Hook(Slot<void*>(device, dirt1vr_slot_dev_Present), reinterpret_cast<void*>(&HookPresent),
+                              reinterpret_cast<void**>(&realPresent), "Present");
+    const bool targets = probe::Active() &&
+                         Hook(Slot<void*>(device, dirt1vr_slot_dev_SetRenderTarget), reinterpret_cast<void*>(&HookSetRenderTarget),
+                              reinterpret_cast<void**>(&realSetRenderTarget), "SetRenderTarget");
+    const bool applied = ApplyHooks();
+    Log("device hooks: Reset %d, Present %d, SetRenderTarget %d, applied %d", reset, present, targets, applied);
+}
+
+HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD behavior,
+                                           D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
+    D3DADAPTER_IDENTIFIER9 id{};
+    d3d->GetAdapterIdentifier(adapter, 0, &id);
+    Log("CreateDevice adapter %u '%s' type %d focus %p behavior %08lx", adapter, id.Description, type,
+        static_cast<void*>(focus), behavior);
+    LogPresentParameters("CreateDevice request", p);
+    const HRESULT hr = realCreateDevice(d3d, adapter, type, focus, behavior, p, out);
+    if(SUCCEEDED(hr)) window_present::SetWindow(p && p->hDeviceWindow ? p->hDeviceWindow : focus);
+    InterlockedIncrement(&GetCounters().deviceCreates);
+    Log("CreateDevice -> %08lx device %p", hr, out ? static_cast<void*>(*out) : nullptr);
+    if(SUCCEEDED(hr) && out && *out) {
+        IUnknown* on12 = nullptr;
+        if(SUCCEEDED((*out)->QueryInterface(IID_IDirect3DDevice9On12, reinterpret_cast<void**>(&on12)))) {
+            InterlockedExchange(&GetCounters().on12Active, 1);
+            Log("device is D3D9On12");
+            on12->Release();
+        } else if(on12Requested) {
+            Log("device is NOT D3D9On12 although it was requested");
+        }
+        gameDevice = *out;
+        HookDevice(*out);
+    }
+    LogFlush();
+    return hr;
+}
+
+// Display modes. DiRT writes every mode it is offered, each refresh rate as its own element, into
+// hardware_settings_info.xml through a fixed-size XML node pool. A modern display offers hundreds
+// (here 29 sizes x up to 13 rates), the pool runs out before the audio card is written, and the
+// game crashes at startup with a null node (0x723964, from 0x578DC2), with or without this mod.
+// The game is offered each size once, at 60 Hz when the display has it (else its first rate).
+using ModeCountFn = UINT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DFORMAT);
+using EnumModesFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DFORMAT, UINT, D3DDISPLAYMODE*);
+ModeCountFn realGetAdapterModeCount{};
+EnumModesFn realEnumAdapterModes{};
+
+struct ModeList {
+    UINT adapter;
+    D3DFORMAT format;
+    UINT count;
+    D3DDISPLAYMODE modes[96];
+};
+std::mutex modeLock;
+ModeList modeLists[8];
+unsigned modeListCount = 0;
+
+const ModeList* Modes(IDirect3D9* d3d, UINT adapter, D3DFORMAT format) {
+    std::lock_guard guard(modeLock);
+    for(unsigned i = 0; i < modeListCount; ++i)
+        if(modeLists[i].adapter == adapter && modeLists[i].format == format) return &modeLists[i];
+    if(modeListCount == std::size(modeLists)) return nullptr;
+    ModeList& list = modeLists[modeListCount];
+    list = {adapter, format, 0, {}};
+    const UINT all = realGetAdapterModeCount(d3d, adapter, format);
+    for(UINT i = 0; i < all; ++i) {
+        D3DDISPLAYMODE mode{};
+        if(FAILED(realEnumAdapterModes(d3d, adapter, format, i, &mode))) continue;
+        UINT slot = 0;
+        while(slot < list.count && (list.modes[slot].Width != mode.Width || list.modes[slot].Height != mode.Height)) ++slot;
+        if(slot == list.count) {
+            if(list.count == std::size(list.modes)) continue;
+            list.modes[list.count++] = mode;
+        } else if(mode.RefreshRate == 60) {
+            list.modes[slot] = mode;
+        }
+    }
+    // In stereo the game can render at the headset's eye size: offered as one more size.
+    UINT eyeWidth = 0, eyeHeight = 0;
+    const Config& config = GetConfig();
+    if(config.vr && config.stereo && list.count && list.count < std::size(list.modes) && vr::EyeSize(eyeWidth, eyeHeight)) {
+        UINT slot = 0;
+        while(slot < list.count && (list.modes[slot].Width != eyeWidth || list.modes[slot].Height != eyeHeight)) ++slot;
+        if(slot == list.count) {
+            list.modes[list.count] = list.modes[0];
+            list.modes[list.count].Width = eyeWidth;
+            list.modes[list.count].Height = eyeHeight;
+            list.modes[list.count].RefreshRate = 60;
+            ++list.count;
+            Log("display modes: added the headset eye size %ux%u", eyeWidth, eyeHeight);
+        }
+    }
+    ++modeListCount;
+    Log("display modes, adapter %u format %d: %u offered to the game of %u", adapter, format, list.count, all);
+    return &list;
+}
+
+UINT STDMETHODCALLTYPE HookGetAdapterModeCount(IDirect3D9* d3d, UINT adapter, D3DFORMAT format) {
+    const ModeList* list = Modes(d3d, adapter, format);
+    return list ? list->count : realGetAdapterModeCount(d3d, adapter, format);
+}
+
+HRESULT STDMETHODCALLTYPE HookEnumAdapterModes(IDirect3D9* d3d, UINT adapter, D3DFORMAT format, UINT index, D3DDISPLAYMODE* mode) {
+    const ModeList* list = Modes(d3d, adapter, format);
+    if(!list) return realEnumAdapterModes(d3d, adapter, format, index, mode);
+    if(!mode || index >= list->count) return D3DERR_INVALIDCALL;
+    *mode = list->modes[index];
+    return D3D_OK;
+}
+
+// The game also checks a size it is offered against Windows' display settings (0x70A3E0 walks
+// EnumDisplaySettingsA for width, height, 32 bits and the rate) before it lists it or accepts it
+// from hardware_settings_config.xml. The headset eye size is appended after Windows' last mode.
+using EnumDisplaySettingsFn = BOOL(WINAPI*)(LPCSTR, DWORD, DEVMODEA*);
+EnumDisplaySettingsFn realEnumDisplaySettingsA{};
+long eyeModeIndex = -1; // the index the eye mode is reported at (the first one Windows has no mode for)
+
+BOOL WINAPI HookEnumDisplaySettingsA(LPCSTR device, DWORD index, DEVMODEA* mode) {
+    const BOOL found = realEnumDisplaySettingsA(device, index, mode);
+    if(found || !mode || index >= 0x10000) return found; // ENUM_CURRENT/REGISTRY_SETTINGS are large
+    UINT width = 0, height = 0;
+    const Config& config = GetConfig();
+    if(!config.vr || !config.stereo || !vr::EyeSize(width, height)) return found;
+    long expected = InterlockedCompareExchange(&eyeModeIndex, long(index), -1);
+    if(expected != -1 && expected != long(index)) return found;
+    if(!realEnumDisplaySettingsA(device, ENUM_CURRENT_SETTINGS, mode)) return found;
+    mode->dmPelsWidth = width;
+    mode->dmPelsHeight = height;
+    mode->dmBitsPerPel = 32;
+    mode->dmDisplayFrequency = 60;
+    mode->dmFields |= DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
+    static bool logged = false;
+    if(!logged) {
+        logged = true;
+        Log("display settings: the headset eye size %ux%u reported as Windows mode %lu", width, height, index);
+    }
+    return TRUE;
+}
+
+} // namespace
+
+IDirect3DDevice9* ObservedDevice() noexcept { return gameDevice; }
+
+IDirect3D9* ObserveDirect3D(IDirect3D9* d3d, bool on12) noexcept {
+    InterlockedIncrement(&GetCounters().direct3dCreates);
+    if(on12) on12Requested = true;
+    if(!d3d) return d3d;
+    static bool hooked = false;
+    if(!hooked) {
+        hooked = true;
+        Hook(Slot<void*>(d3d, dirt1vr_slot_d3d9_CreateDevice), reinterpret_cast<void*>(&HookCreateDevice),
+             reinterpret_cast<void**>(&realCreateDevice), "IDirect3D9::CreateDevice");
+        if(GetHost().isGame) {
+            Hook(Slot<void*>(d3d, dirt1vr_slot_d3d9_GetAdapterModeCount), reinterpret_cast<void*>(&HookGetAdapterModeCount),
+                 reinterpret_cast<void**>(&realGetAdapterModeCount), "IDirect3D9::GetAdapterModeCount");
+            Hook(Slot<void*>(d3d, dirt1vr_slot_d3d9_EnumAdapterModes), reinterpret_cast<void*>(&HookEnumAdapterModes),
+                 reinterpret_cast<void**>(&realEnumAdapterModes), "IDirect3D9::EnumAdapterModes");
+            if(HMODULE user32 = GetModuleHandleW(L"user32.dll"))
+                Hook(reinterpret_cast<void*>(GetProcAddress(user32, "EnumDisplaySettingsA")),
+                     reinterpret_cast<void*>(&HookEnumDisplaySettingsA), reinterpret_cast<void**>(&realEnumDisplaySettingsA),
+                     "EnumDisplaySettingsA");
+        }
+        ApplyHooks();
+    }
+    return d3d;
+}
+
+} // namespace dirt1vr

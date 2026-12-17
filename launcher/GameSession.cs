@@ -1,0 +1,189 @@
+using System.Diagnostics;
+using System.Globalization;
+
+namespace DiRT1VR;
+
+internal sealed record SessionRequest(string Game, bool Vr, int EyePercent, int ScreenDistanceCm, int ScreenWidthCm, int HudDistanceCm, int HudWidthCm, int HudHeightCm, bool StereoOutside, bool CockpitStart, bool SteadyCockpit, bool LargeAddressAware, bool FpsDisplay, bool LevelHorizon, int Mirror, bool Diagnostics, int Msaa, IReadOnlyDictionary<string, string> Renderer,
+    string Runtime = OpenXrRuntimes.Default);
+
+// How a session ended: the game's exit code, and why VR did not start when the renderer said so.
+internal sealed record SessionResult(int ExitCode, string? VrProblem);
+
+// One play session: put the renderer into the game folder, start DiRT.exe with the renderer's
+// settings in its environment, wait for it to close, and take the renderer out again.
+internal static class GameSession
+{
+    public const string ProxyName = "d3d9.dll";
+
+    public static string LogDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "logs");
+
+    // The renderer shipped next to the launcher (renderer\d3d9.dll), or null.
+    public static string? ProxySource()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "renderer", ProxyName);
+        return File.Exists(path) ? path : null;
+    }
+
+    public static bool Pending(string game) => File.Exists(SessionJournal.PathFor(game));
+
+    // Puts back what an earlier session left (crash, killed launcher). False when nothing was pending.
+    public static bool Recover(string game, out IReadOnlyList<string> kept)
+    {
+        kept = [];
+        var journal = SessionJournal.Load(game);
+        if (journal is null) return false;
+        if (GameInstall.IsRunning(game)) throw new IOException("DiRT is still running from this folder. Close it, then restore the original files.");
+        kept = journal.Restore();
+        if (kept.Count == 0) SessionJournal.Delete(game);
+        return true;
+    }
+
+    public static async Task<SessionResult> RunAsync(SessionRequest request, IProgress<string> status)
+    {
+        var game = Path.GetFullPath(request.Game);
+        if (!GameInstall.LooksLikeGame(game)) throw new IOException($"{GameInstall.ExeName} is not in {game}.");
+        if (GameInstall.IsRunning(game)) throw new IOException("DiRT is already running from this folder.");
+        var proxy = ProxySource() ?? throw new IOException(@"The renderer (renderer\d3d9.dll) is missing next to DiRT1VR.exe. Reinstall DiRT 1 VR.");
+        if (request.Vr && OpenXrRuntimes.Problem(request.Runtime) is { } runtimeProblem) throw new IOException(runtimeProblem);
+
+        var pruned = LogCleanup.Prune(LogDirectory, DateTime.Now);
+        var logFolder = Path.Combine(LogDirectory, $"{DateTime.Now:yyyyMMdd-HHmmss}-{(request.Vr ? "vr" : "flat")}");
+        Directory.CreateDirectory(logFolder);
+        using var log = new StreamWriter(Path.Combine(logFolder, "launcher.log")) { AutoFlush = true };
+        void Note(string text) => log.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}");
+        Note($"DiRT 1 VR {typeof(GameSession).Assembly.GetName().Version}, session for {game}, {(request.Vr ? "VR" : "desktop")}");
+        if (pruned.Count > 0) Note($"Removed {pruned.Count} old session log folder(s): {string.Join(", ", pruned)}");
+
+        if (Recover(game, out var leftovers))
+        {
+            Note("Restored the files of an earlier session first.");
+            foreach (var line in leftovers) Note("  " + line);
+        }
+        var build = GameInstall.KnownBuild(game, out var hash);
+        Note($"{GameInstall.ExeName} sha256 {hash}: {build ?? "unknown build"}");
+        if (build is null && request.Vr)
+            throw new IOException($"This {GameInstall.ExeName} is not a build DiRT 1 VR knows (it needs version 1.2.0.0, patch 1.21). Update the game, or play without VR.");
+
+        if (request.Vr)
+        {
+            Note("VR runtime: " + OpenXrRuntimes.Describe(request.Runtime));
+            await Task.Run(() => SteamVrStart.Ensure(request.Runtime, Note, status.Report));
+        }
+
+        var target = SessionJournal.CheckRelative(game, ProxyName);
+        if (File.Exists(target))
+            throw new IOException($"Another {ProxyName} is in the game folder ({target}), probably from another mod. Move it out of the folder, then launch again.");
+
+        status.Report("Preparing the game folder…");
+        var resolution = request.Vr ? GameSettings.Read(game) : null;
+        if (resolution is not null) Note($"Game resolution setting {resolution.Width}x{resolution.Height}; the headset's eye size is used while in VR.");
+        // Large Address Aware (VR only): one header bit of DiRT.exe, set for the session and cleared
+        // afterwards; the journal holds the original's hash, so Restore can always put it back.
+        var laa = request.Vr && request.LargeAddressAware && GameInstall.LaaVariant(hash) is not null;
+        // VR antialiasing (-1: the game's own setting): MSAA levels for the session, put back afterwards.
+        var msaa = request.Vr && request.Msaa >= 0 ? GameSettings.ReadMultisampling(game) : null;
+        var journal = new SessionJournal(game, DateTime.UtcNow, request.Vr, [new JournalFile(ProxyName, GameInstall.Sha256(proxy))], resolution,
+            laa ? hash : null, msaa);
+        journal.Save(); // before the files, so a crash in between is still undone
+        File.Copy(proxy, target);
+        Note($"Placed {ProxyName}.");
+        if (msaa is not null)
+        {
+            try
+            {
+                GameSettings.WriteMultisampling(game, name => name is "multisampling" or "back_buffer" or "colour_target" ? request.Msaa : 0);
+                Note(request.Msaa > 1 ? $"Antialiasing {request.Msaa}x for this session." : "Antialiasing off for this session.");
+            }
+            catch (IOException error) { Note("Could not set the antialiasing: " + error.Message); }
+        }
+        if (laa)
+        {
+            try
+            {
+                GameInstall.SetLargeAddressAware(game, hash, true);
+                Note($"{GameInstall.ExeName}: Large Address Aware for this session (4 GB of address space instead of 2 GB).");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Note($"{GameInstall.ExeName}: could not set Large Address Aware ({error.Message}); the game runs with 2 GB.");
+            }
+        }
+        else if (request.Vr && request.LargeAddressAware)
+            Note($"{GameInstall.ExeName}: Large Address Aware not applied (only for the known build).");
+
+        try
+        {
+            var start = new ProcessStartInfo(GameInstall.ExePath(game)) { WorkingDirectory = game, UseShellExecute = false };
+            start.Environment["DIRT1VR_ACTIVE"] = "1";
+            start.Environment["DIRT1VR_LOG_DIR"] = logFolder;
+            if (request.Vr)
+            {
+                start.Environment["DIRT1VR_VR"] = "1";
+                start.Environment["DIRT1VR_D3D9ON12"] = "1";
+                start.Environment["DIRT1VR_EYE_PERCENT"] = request.EyePercent.ToString(CultureInfo.InvariantCulture);
+                start.Environment["DIRT1VR_SCREEN_CM"] = string.Create(CultureInfo.InvariantCulture, $"{request.ScreenDistanceCm},{request.ScreenWidthCm}");
+                if (request.StereoOutside) start.Environment["DIRT1VR_STEREO_OUTSIDE"] = "1";
+                start.Environment["DIRT1VR_COCKPIT_START"] = request.CockpitStart ? "1" : "0";
+                start.Environment["DIRT1VR_STEADY_COCKPIT"] = request.SteadyCockpit ? "1" : "0";
+                start.Environment["DIRT1VR_FPS"] = request.FpsDisplay ? "1" : "0";
+                start.Environment["DIRT1VR_LEVEL_HORIZON"] = request.LevelHorizon ? "1" : "0";
+                if (request.Diagnostics) start.Environment["DIRT1VR_PROBE"] = "1";
+                foreach (var (name, value) in request.Renderer) start.Environment[name] = value;
+                start.Environment["DIRT1VR_MIRROR"] = Math.Clamp(request.Mirror, 0, 2).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                // distance, width, drop (how far below eye level: the launcher's height, negated)
+                start.Environment["DIRT1VR_HUD_CM"] = string.Create(CultureInfo.InvariantCulture, $"{request.HudDistanceCm},{request.HudWidthCm},{-request.HudHeightCm}");
+                OpenXrRuntimes.Apply(start, request.Runtime);
+            }
+            status.Report("DiRT is running. Quit the game as usual to finish.");
+            using var process = Process.Start(start) ?? throw new IOException("DiRT did not start.");
+            Note($"Started DiRT.exe, process {process.Id}.");
+            await process.WaitForExitAsync();
+            Note($"DiRT exited with code {process.ExitCode}.");
+            var problem = request.Vr ? VrProblem(Path.Combine(logFolder, "proxy.log"), request.Runtime, request.Renderer) : null;
+            if (problem is not null) Note(problem);
+            return new SessionResult(process.ExitCode, problem);
+        }
+        finally
+        {
+            status.Report("Restoring the original files…");
+            await WaitForGameToClose(game);
+            var notes = new List<string>();
+            var kept = journal.Restore(notes);
+            foreach (var line in notes.Concat(kept)) Note(line);
+            if (kept.Count == 0) SessionJournal.Delete(game);
+            Note("Restored the original files.");
+        }
+    }
+
+    // The renderer logs "VR disabled: <why>" when OpenXR did not start; the game then ran on the
+    // monitor only. Returns a sentence for the launcher, or null when VR started.
+    private static string? VrProblem(string proxyLog, string runtime, IReadOnlyDictionary<string, string> environment)
+    {
+        string[] lines;
+        try
+        {
+            using var stream = new FileStream(proxyLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            lines = reader.ReadToEnd().Split('\n');
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        if (!lines.Any(line => line.Contains("VR disabled:", StringComparison.Ordinal))) return null;
+        static string Text(string line) => line.Length > 0 && line.IndexOf("] ", StringComparison.Ordinal) is var at and >= 0 ? line[(at + 2)..].Trim() : line.Trim();
+        var used = lines.Where(line => line.Contains("] XR runtime ", StringComparison.Ordinal)).Select(Text).FirstOrDefault();
+        var why = lines.Where(line => line.Contains("] XR", StringComparison.Ordinal) && !line.Contains("] XR runtime ", StringComparison.Ordinal))
+            .Select(Text).LastOrDefault() ?? lines.Where(line => line.Contains("VR disabled:", StringComparison.Ordinal)).Select(Text).First();
+        var hint = runtime == OpenXrRuntimes.Default
+            ? " If your headset runs through SteamVR (Windows Mixed Reality, Index, Vive, Pimax) or Virtual Desktop, choose that VR runtime in the launcher."
+            : " Check that the headset is connected and its PC software is running.";
+        var layers = VrApiLayers.Installed32().Where(layer => !environment.ContainsKey(layer.DisableVariable)).Select(layer => layer.DisplayName).ToList();
+        if (layers.Count > 0)
+            hint += $" OpenXR add-ons loaded into DiRT: {string.Join(", ", layers)}; if VR still does not start, turn them off for DiRT under VR runtime.";
+        return $"VR did not start, so DiRT ran on the monitor only ({used ?? "no OpenXR runtime"}: {why}).{hint}";
+    }
+
+    // The game can leave a second process behind for a moment while it shuts down.
+    private static async Task WaitForGameToClose(string game)
+    {
+        for (var i = 0; i < 50 && GameInstall.IsRunning(game); ++i) await Task.Delay(200);
+    }
+}

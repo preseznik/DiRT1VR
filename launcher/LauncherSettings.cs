@@ -1,0 +1,158 @@
+using System.Text.Json;
+
+namespace DiRT1VR;
+
+internal sealed class LauncherSettings
+{
+    public string? GameFolder { get; set; }
+    public int EyePercent { get; set; } = 100;
+    public int ScreenDistanceCm { get; set; } = 220;
+    public int ScreenWidthCm { get; set; } = 280;
+    public int ScreenHeightCm { get; set; }
+    public int ScreenCurvePercent { get; set; }
+    public bool ScreenFollow { get; set; }
+    // VR antialiasing: -1 the game's own setting, 0 off, 2, 4 (MSAA for the session only).
+    public int Msaa { get; set; } = -1;
+    // Field of view, percent of the headset's (70..100): less is drawn at the edges, faster.
+    public int FovPercent { get; set; } = 100;
+    // Names of implicit OpenXR API layers turned off for DiRT (by their DISABLE_ variable).
+    public List<string> DisabledLayers { get; set; } = [];
+    public int HudDistanceCm { get; set; } = 200;
+    public int HudWidthCm { get; set; } = 200;
+    public int HudHeightCm { get; set; } = -10;
+    public bool StereoOutside { get; set; }
+    public bool CockpitStart { get; set; } = true;
+    // The cockpit view races start in: "dashboard" (default) or "head-cam" (the helmet view, whose
+    // steering wheel the left eye can miss on headsets with a wide outer view).
+    public string StartView { get; set; } = "dashboard";
+    public bool SteadyCockpit { get; set; } = true;
+    public bool FpsDisplay { get; set; }
+    public bool LevelHorizon { get; set; } = true;
+    public int Mirror { get; set; } = 1; // the game window in 3D: 0 right eye, 1 left eye, 2 both
+    public bool Diagnostics { get; set; }
+    // The VR shortcuts (virtual-key codes; modifiers Ctrl 1, Alt 2, Shift 4) and the recentre button.
+    public int RecenterKey { get; set; } = 0x2E; // Delete
+    public int RecenterMods { get; set; } = 1;
+    public int PanelKey { get; set; } = 0x09; // Tab
+    public int VrKey { get; set; } = 0x78; // F9
+    public int VrMods { get; set; }
+    public int FpsKey { get; set; } = 0x46; // F
+    public int FpsMods { get; set; } = 1;
+    public string? RecenterDevice { get; set; }
+    public int RecenterButton { get; set; }
+
+    public Dictionary<string, string> RendererEnvironment()
+    {
+        static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var environment = new Dictionary<string, string>
+        {
+            ["DIRT1VR_RECENTER_KEY"] = Number(RecenterKey), ["DIRT1VR_RECENTER_MODS"] = Number(RecenterMods),
+            ["DIRT1VR_PANEL_KEY"] = Number(PanelKey),
+            ["DIRT1VR_VR_KEY"] = Number(VrKey), ["DIRT1VR_VR_MODS"] = Number(VrMods),
+            ["DIRT1VR_FPS_KEY"] = Number(FpsKey), ["DIRT1VR_FPS_MODS"] = Number(FpsMods),
+        };
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        environment["DIRT1VR_SCREEN_CM"] = string.Create(invariant, $"{ScreenDistanceCm},{ScreenWidthCm},{ScreenHeightCm},{ScreenCurvePercent}");
+        environment["DIRT1VR_SCREEN_FOLLOW"] = ScreenFollow ? "1" : "0";
+        environment["DIRT1VR_START_VIEW"] = StartView == "head-cam" ? "head-cam" : "dashboard";
+        environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
+        foreach (var (name, value) in VrApiLayers.Environment(DisabledLayers)) environment[name] = value;
+        if (!string.IsNullOrEmpty(RecenterDevice) && RecenterButton is >= 1 and <= 32)
+            environment["DIRT1VR_RECENTER_BUTTON"] = $"{RecenterDevice}|{Number(RecenterButton)}";
+        return environment;
+    }
+    public bool LargeAddressAware { get; set; } = true;
+    public string Runtime { get; set; } = OpenXrRuntimes.Default;
+    public string? OtherRuntimeManifest { get; set; }
+    public int WindowWidth { get; set; }
+    public int WindowHeight { get; set; }
+    public List<string> CollapsedSections { get; set; } = [];
+    public bool CheckUpdatesAtStartup { get; set; } = true;
+    public bool ExperimentalUpdates { get; set; }
+    public string? LastVersion { get; set; } // the launcher version that last ran: What's new after an update
+
+    // Back to the defaults of every VR setting (not the game folder, the runtime or the window).
+    public void RestoreDefaults()
+    {
+        var defaults = new LauncherSettings();
+        EyePercent = defaults.EyePercent;
+        ScreenDistanceCm = defaults.ScreenDistanceCm;
+        ScreenWidthCm = defaults.ScreenWidthCm;
+        ScreenHeightCm = defaults.ScreenHeightCm;
+        ScreenCurvePercent = defaults.ScreenCurvePercent;
+        ScreenFollow = defaults.ScreenFollow;
+        Msaa = defaults.Msaa;
+        FovPercent = defaults.FovPercent;
+        HudDistanceCm = defaults.HudDistanceCm;
+        HudWidthCm = defaults.HudWidthCm;
+        HudHeightCm = defaults.HudHeightCm;
+        StereoOutside = defaults.StereoOutside;
+        CockpitStart = defaults.CockpitStart;
+        StartView = defaults.StartView;
+        SteadyCockpit = defaults.SteadyCockpit;
+        FpsDisplay = defaults.FpsDisplay;
+        LevelHorizon = defaults.LevelHorizon;
+        Mirror = defaults.Mirror;
+        Diagnostics = defaults.Diagnostics;
+        RecenterKey = defaults.RecenterKey;
+        RecenterMods = defaults.RecenterMods;
+        PanelKey = defaults.PanelKey;
+        VrKey = defaults.VrKey;
+        VrMods = defaults.VrMods;
+        FpsKey = defaults.FpsKey;
+        FpsMods = defaults.FpsMods;
+        RecenterDevice = defaults.RecenterDevice;
+        RecenterButton = defaults.RecenterButton;
+        LargeAddressAware = defaults.LargeAddressAware;
+    }
+
+    private static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "settings.json");
+
+    // What the in-game settings panel saved (Tab in VR), when it is newer than these settings.
+    private static string PanelPathName => Path.Combine(Path.GetDirectoryName(PathName)!, "panel.txt");
+
+    public static LauncherSettings Load()
+    {
+        var settings = new LauncherSettings();
+        try
+        {
+            if (File.Exists(PathName)) settings = JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(PathName)) ?? new();
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
+        settings.MergePanel();
+        return settings;
+    }
+
+    // True when panel.txt changed something (the caller saves).
+    public bool MergePanel()
+    {
+        try
+        {
+            if (!File.Exists(PanelPathName)) return false;
+            if (File.Exists(PathName) && File.GetLastWriteTimeUtc(PanelPathName) <= File.GetLastWriteTimeUtc(PathName)) return false;
+            foreach (var line in File.ReadAllLines(PanelPathName))
+            {
+                var parts = line.Split('=', 2);
+                if (parts.Length != 2 || !int.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var value)) continue;
+                switch (parts[0].Trim())
+                {
+                    case "HudDistanceCm": HudDistanceCm = value; break;
+                    case "HudWidthCm": HudWidthCm = value; break;
+                    case "HudHeightCm": HudHeightCm = value; break;
+                    case "ScreenDistanceCm": ScreenDistanceCm = value; break;
+                    case "ScreenWidthCm": ScreenWidthCm = value; break;
+                    case "ScreenHeightCm": ScreenHeightCm = value; break;
+                    case "ScreenCurvePercent": ScreenCurvePercent = value; break;
+                }
+            }
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(PathName)!);
+        File.WriteAllText(PathName, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+    }
+}

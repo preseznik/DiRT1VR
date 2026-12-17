@@ -1,0 +1,183 @@
+# DiRT 1 VR
+
+Play Colin McRae: DiRT (2007) in a VR headset through OpenXR. Built the same way as rFactor1VR:
+a `d3d9.dll` proxy runs the game's Direct3D 9 on Windows' D3D9On12, on the headset's adapter, and
+a private D3D11 device owns the OpenXR session.
+
+**Status: early (0.1.4).** Menus are shown on a flat virtual screen in the headset; in a race the
+scene is drawn once per eye with head tracking in the cockpit (tested on xr-sim), races start in
+the cockpit (dashboard view by default, or the helmet view) with a steady cockpit camera, and the race HUD and the race menus are a panel in
+the cockpit. Chase cameras and replays are shown on the flat screen. Tab opens an in-game VR settings panel. In VR the game runs at the headset's eye size whatever its resolution setting, and the
+launcher puts the user's setting back after the session (see [Roadmap](#roadmap)).
+
+## Requirements
+
+- Windows 10/11 (64-bit) and a graphics card with Direct3D 12.
+- **DiRT 1.2.0.0** (patch 1.21), `DiRT.exe` SHA-256
+  `e10268f8233b90a9c162e097ffa81b272d49824487ec80ca6d0ba6fd3cb4e3c3`. Other builds are refused for
+  VR; **Launch** still starts them without VR.
+- A headset with a **32-bit OpenXR runtime that supports Direct3D 11**: Virtual Desktop (VDXR),
+  SteamVR (Reverb G2 and other Windows Mixed Reality headsets, Index, Vive, Pimax), Meta Quest Link,
+  or another runtime's 32-bit manifest.
+
+## Install
+
+Run `DiRT1VR-<version>-Setup.exe` (installs for your Windows account, no administrator needed, and
+adds DiRT 1 VR to the Start menu), or unpack the portable `DiRT1VR-<version>.zip` anywhere. Neither
+touches the game folder: the launcher brings the renderer in only while a VR session runs.
+Uninstalling first puts back anything an unfinished session left in the game folder.
+
+## Use
+
+1. Run `DiRT1VR.exe` (Start menu: DiRT 1 VR). It finds the DiRT folder, or choose it with **Browse…**.
+2. Choose the **VR runtime**: OpenXR (system Default) uses the PC's 32-bit OpenXR runtime; VDXR,
+   SteamVR, Meta Quest Link or Other (a runtime's `.json`) picks one for DiRT only, without changing
+   the PC's default. With SteamVR the launcher starts SteamVR first if it is not running. If VR does
+   not start, the launcher says why when the game closes.
+3. Connect the headset and click **Launch VR**. The launcher puts `d3d9.dll` into the game folder,
+   starts `DiRT.exe`, and takes the file out again when the game closes.
+4. The keys below are the defaults; the launcher's Controls section changes them and adds a
+   controller or wheel button for recentring. Ctrl+Delete recentres: the menu screen in front of you, or the seat in a race. Ctrl+F shows or hides the frame rate display. F9 switches the race between 3D and the flat screen.
+5. Tab opens the VR settings panel (in a race or in the menus): seat, race HUD and menu screen.
+   Up/Down choose a setting, Left/Right change it live, Backspace resets it, Enter or Tab saves,
+   Esc cancels. The HUD and screen go to `%LOCALAPPDATA%\DiRT1VR\panel.txt` (the launcher picks
+   them up), the seat to `seats.txt`, for the car you drive (a car without its own seat uses the
+   seat for all cars; the launcher lists and resets them). In a race, Ctrl + numpad also moves the seat: 8/2
+   forward/back, 4/6 left/right, 9/3 up/down, 5 back to the game's camera.
+6. After a crash or a power cut, click **Restore original files**. Launching again also restores first.
+
+The launcher refuses to start when another `d3d9.dll` is already in the game folder, so it never
+overwrites another mod's file.
+
+Logs: `%LOCALAPPDATA%\DiRT1VR\logs\<time>-vr\` (`launcher.log` and the renderer's `proxy.log`).
+The launcher keeps the newest 5 sessions' logs and removes others after 30 days. **Help / About**
+in the launcher has these instructions, the version and What's new.
+
+## Controls
+
+Defaults; the launcher's **Controls** section changes the keys (click, then press the new key,
+with Ctrl, Alt or Shift if you want) and adds a controller or wheel button for recentring.
+
+| Key | What it does |
+| --- | --- |
+| Ctrl+Delete | Recentre: the seat in a race, the menu screen in front of you elsewhere |
+| Tab | VR settings panel: seat, race HUD, menu screen (Up/Down choose, Left/Right change, Backspace default, Enter or Tab save, Esc cancel) |
+| F9 | The race in 3D or on the flat screen |
+| Ctrl+F | Frame rate display in the headset |
+| Ctrl + numpad 8/2, 4/6, 9/3 | Seat forward/back, left/right, up/down (in a race); Ctrl + numpad 5 puts it back |
+
+The game's own controls (steering, pedals, camera, menus) are unchanged; the keys the VR panel
+uses are kept from the game only while the panel is open.
+
+## Settings
+
+The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has a tooltip and
+**Restore defaults** puts the VR settings back.
+
+| Section | Settings |
+| --- | --- |
+| Game | Game folder (every install found is in its list), Large Address Aware in VR |
+| VR runtime | Runtime for DiRT (Default, VDXR, SteamVR, Meta Quest Link, Other), OpenXR add-ons to turn off for DiRT |
+| VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, steady cockpit camera, keep the horizon level, frame rate display, what the game window shows in 3D |
+| Race HUD | Distance, width, height |
+| Menu screen | Distance, width, height, curve, turns after you |
+| Seat positions | The seat per car (reset one or all) |
+| Controls | Recentre, settings panel, 3D / flat, frame rate keys, recentre button |
+| Logs | Diagnostic logging, Open logs |
+| Updates | Check at startup, experimental releases, Check now, Download and install |
+
+## If something goes wrong
+
+- **DiRT runs on the monitor only.** The launcher says why when the game closes. Usually the
+  headset's software is not running, or the wrong runtime is chosen: a headset that runs through
+  SteamVR (Windows Mixed Reality, Index, Vive, Pimax) or Virtual Desktop needs that runtime in
+  **VR runtime**. The runtime must have a 32-bit (x86) OpenXR manifest.
+- **VR starts but crashes or the picture is wrong.** Turn off the OpenXR add-ons listed under
+  **VR runtime** for DiRT (⚠ marks ones known to cause trouble), then launch again.
+- **"Another d3d9.dll is in the game folder".** Another mod (ReShade, an FPS limiter, a wrapper)
+  uses the same file. Move it out while you play in VR; the launcher never overwrites it.
+- **"This DiRT.exe is not a build DiRT 1 VR knows".** VR needs DiRT 1.2.0.0 with patch 1.21 (the SHA-256 above).
+  Launch still starts other builds without VR.
+- **The game crashed or the PC lost power during a session.** Open the launcher and click
+  **Restore original files** (launching again also does it). It puts back `DiRT.exe`, takes out
+  `d3d9.dll` and restores the game's resolution setting.
+- **The view is off to one side or too high.** Look straight ahead and press Ctrl+Delete; move the
+  seat with Tab or Ctrl + numpad. Seats are saved per car.
+- **Low frame rate.** Lower the eye resolution in **VR view**, keep the game's shadows and effects
+  modest, and look at Ctrl+F's numbers (the eye passes are the game's own drawing).
+- **Reporting a problem.** Turn on **Diagnostic logging**, reproduce it, then **Open logs** and
+  attach `launcher.log` and `proxy.log`.
+
+## Licences
+
+DiRT 1 VR ships MinHook (BSD 2-Clause), the OpenXR loader (Apache 2.0, with JsonCpp) and the
+.NET runtime (MIT): see `licenses\THIRD-PARTY-NOTICES.txt` next to the launcher. DiRT and
+Codemasters are trademarks of their owners; this mod is not affiliated with them and contains no
+part of the game.
+
+## Build
+
+Needs Visual Studio 2022 or later with the C++ x86 tools, the Windows SDK, Python 3 and the .NET 10 SDK.
+
+```powershell
+tools\build.ps1            # MinHook + OpenXR-SDK (pinned, verified), the 32-bit d3d9.dll, then the launcher
+tools\build.ps1 -NativeOnly
+```
+
+Tests (local, xr-sim): `tools\dev-run.ps1` runs the test renderer straight in the game folder;
+`tools\e2e-launch.ps1 [-Race]` runs the packaged launcher end to end (VR start, picture, race with
+stereo and HUD, clean restore); `tools\verify-package.ps1` checks a release (package.ps1 runs it).
+
+The renderer lands in `build\native\bin\d3d9.dll` and is copied next to the launcher as `renderer\d3d9.dll`.
+
+`tools\package.ps1` makes a release: a Release renderer without the test hooks, the self-contained
+launcher, `artifacts\package\DiRT1VR-<version>.zip` and the Inno Setup 7 installer
+`DiRT1VR-<version>-Setup.exe` (from `installer\DiRT1VR.iss`). The version is `<Version>` in
+`launcher\DiRT1VR.csproj`.
+
+## How it works
+
+| Part | Where | From |
+| --- | --- | --- |
+| Forward every system `d3d9.dll` export, intercept `Direct3DCreate9` | `src/proxy.cpp`, `tools/generate_exports.py` | rFactor1VR |
+| Hash gate: only the known `DiRT.exe` gets game hooks | `src/host.cpp`, `src/game_build.h` | rFactor1VR |
+| Device hooks: CreateDevice, Reset, Present | `src/device_hooks.cpp` | rFactor1VR (cut down) |
+| D3D9On12 + OpenXR: virtual screen, eye planes, projection layer | `src/vr_screen.cpp` | rFactor1VR (no pointer, mirror, effects) |
+| In-game settings panel (Tab), its picture and its keys kept from the game | `src/settings_panel.cpp`, `src/input_filter.cpp` | rFactor1VR seat panel |
+| Per-eye stereo: View::Draw once per eye, eye pose and field of view on the main camera | `src/stereo.cpp` | new (Neon engine) |
+| Shadows fitted once to the game camera (widened to both eyes), receivers per eye | `src/stereo.cpp` (Shadows::Render 0x4205C0, receivers at 0x42244B) | new (DiRT2VR/GRIDAUTOSPORTVR idea) |
+| Which camera: per eye only in or on the player car (its bounding box), flat screen for chase, flybys, replays | `src/stereo.cpp` (StereoView) | new (DIRT3VR/DiRT2VR idea) |
+| Races start in the cockpit: dashboard or helmet view (`DIRT1VR_START_VIEW`; the race start's lookup of the saved view) | `src/cockpit_start.cpp` (ViewManager::FindView 0x6B7E60) | DiRT2VR cockpit_start |
+| Steady cockpit: the camera's pose in the car averaged over ~1 s, so the game's head/body motion does not move the eyes | `src/stereo.cpp` (SteadyCockpit; player car matrix at car +0x40) | DIRT3VR steady cockpit |
+| Shadows once a frame: the second eye pass skips drawing the cascades (Shadows::DrawCascade 0x41F0A0) and keeps the first eye's maps | `src/stereo.cpp` (HookCascade) | rFactor1VR shadows once |
+| Frame rate display (Ctrl+F, launcher option) | `src/perf_display.cpp`, `src/vr_screen.cpp` (PerfLayer) | DiRT2VR performance_display |
+| Game window in VR: the back buffer through a flip-model DXGI swap chain (windowed D3D9On12 Present leaves it black); in 3D the left eye or both eyes drawn into it first | `src/window_present.cpp`, `src/stereo.cpp` (BeforePresent), `src/desktop_mirror.h` | rFactor1VR window_present, desktop_mirror |
+| Seats per car: the player car's id from its data path ("neon:/data/cars/<id>") in the car's resource list | `src/stereo.cpp` (UpdateCarId), `src/vr_screen.cpp` (seats.txt), `launcher/SeatPositions.cs` | DiRT2VR SeatPositions |
+| Large Address Aware for VR sessions, journalled and cleared after play | `launcher/GameInstall.cs`, `SessionJournal.cs` | DiRT2VR LargeAddressAware |
+| Car detail by distance only in VR (no forward-view culling of opponents' LOD) | `src/stereo.cpp` (CarManager::SelectLods 0x840AC0) | new (DiRT2VR/GRID2VR idea) |
+| VR: the game runs at the headset's eye size (settings reader, display modes) | `src/eye_resolution.cpp`, `src/device_hooks.cpp` | new |
+| Keep rendering while the window is dragged or resized | `src/window_pause.cpp` | new |
+| Scene probe (DIRT1VR_PROBE=1, logging only) | `src/scene_probe.cpp` | new |
+| Launcher: folder, hash check, session journal, restore | `launcher/` (C#, WinForms) | rFactor1VR's session journal, DiRT2VR's flow |
+
+All renderer settings come from `DIRT1VR_*` environment variables set by the launcher; without
+`DIRT1VR_ACTIVE=1` the proxy passes straight through to Windows.
+
+## Roadmap
+
+1. Proxy loads, the hash gate logs "supported", the game runs on the desktop.
+2. Virtual screen in the headset (menus and driving).
+3. Per-eye stereo with head tracking in a race (done: View::Draw 0x44AEB0 drawn per eye, camera
+   node layout confirmed at runtime; see `src/stereo.cpp`).
+4. Eye images at the headset's resolution (done: offered as a display mode) and the race HUD on
+   its own panel (done: `DIRT1VR_HUD_CM=distance,width,drop`).
+5. Game resolution follows the headset in VR (done: `src/eye_resolution.cpp`, the launcher restores
+   the setting). Seat adjustment (done: Ctrl + numpad). Menus and HUD keep the game's 16:9 shape at the eye size
+   (done). Installer and portable zip (done).
+6. 0.1.3 (done): 3D only in the cockpit, cockpit start, steady cockpit camera, Large Address
+   Aware, seats per car, shadows once a frame, frame rate display.
+7. 0.1.4 (done): F9 VR key, level horizon, game window mirror, launcher sections, log
+   cleanup, updates and Help / About, rebindable controls, menu screen height/curve/follow, OpenXR
+   add-on handling, game folder detection, troubleshooting and licences, package verification and
+   end-to-end tests, field of view crop and VR antialiasing. Next: the helmet-view steering wheel
+   in the left eye (known issue), and the low-priority parity items.

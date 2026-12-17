@@ -1,0 +1,789 @@
+#include "stereo.h"
+#include "desktop_mirror.h"
+#include "vr_screen.h"
+#include <MinHook.h>
+#include <cctype>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <intrin.h>
+
+// Per-eye stereo for DiRT 1.2 (Codemasters Neon), confirmed at runtime with the probe
+// (scene_probe.cpp, xr-sim, Chula Vista in a CORR Pro 4):
+//   - The render thread draws the world once per frame through the main view's View::Draw
+//     (0x44AEB0, thiscall(view, a, b, c), ret 0xC; main view vtable 0xAAA418, called from 0x44A4A7).
+//     It renders into a 1280x720 fp16 target, then shadow maps (1024x1024 R32F), the MSAA world
+//     target, the HDR/bloom chain, and ends by writing the post-processed image into the back
+//     buffer. The race HUD is drawn inside it too: it shows in both eye images.
+//   - The camera is the camera node [[view+0x24]+0x54] (vtable 0xB11950), passed to
+//     View::RenderWithCamera (0x44A290). Its matrices do not change while the world is drawn.
+//     Layout (row vectors, right-handed, -Z ahead, metres): world +0x80, fov in degrees (vertical)
+//     +0xE4, near/far +0xE8/+0xEC, aspect +0xF0, projection +0x110 (OpenGL-style depth:
+//     m22 -(f+n)/(f-n), m23 -1, m32 -2fn/(f-n)), view = inverse(world) +0x150, view x projection +0x190.
+//   - Camera::UpdateViewMatrices (0x424680, thiscall(camera)) rebuilds view and view x projection
+//     from world and projection; Camera::UpdateProjection (0x9CE230, thiscall(camera)) rebuilds the
+//     projection from fov/aspect/near/far. View::Draw calls the latter twice (0x44A4E0, before and
+//     after the world).
+//
+// Per eye, View::Draw runs in full with the camera moved to the eye and given the eye's own
+// asymmetric field of view, and its result (the post-processed back buffer, HUD included) is
+// copied into the eye's image. The camera is restored when both eyes are drawn. This costs a full
+// scene and post pass per eye, and the eye image has the back buffer's resolution, stretched to the
+// eye: the headset's eye size is offered to the game as a display mode for that (device_hooks.cpp).
+// The race HUD is held back from the eyes and drawn once into its own image (DrawHud).
+// Measured on xr-sim: 90 stereo frames a second with 2064x2208 eyes (RTX 4080 SUPER).
+namespace dirt1vr::stereo {
+namespace {
+
+constexpr build::Site kDraw[build::Count] = {{0x44AEB0, "55 56 8b f1 33 c0 39 46 70 57 0f 84"}};
+constexpr build::Site kUpdateView[build::Count] = {{0x424680, "55 8b ec 83 e4 f0 b8 01 00 00 00 83"}};
+constexpr build::Site kUpdateProjection[build::Count] = {{0x9CE230, "55 8b ec 83 e4 f0 83 ec 6c 56 8b f1"}};
+// WaitOnSyncObjects(objects, count, timeout, waitAll, index), stdcall: waits on the handles of
+// engine sync objects (each object's vtable slot 3 returns its handle); throws on a timeout.
+// PluginManager::Render(plugin) (thiscall, ret 4): the plugin's render stage (vtable +0x1C) when
+// it is running. The overlay pass 0x428790 calls it for OSDPlugin, the race HUD, at 0x4287EA.
+constexpr build::Site kRenderPlugin[build::Count] = {{0x70C000, "8b 4c 24 04 83 79 4c 03 75 07 8b 01 8b 50 1c ff d2"}};
+constexpr uintptr_t kOsdRenderReturn = 0x4287EF;
+// FERenderer::Render (thiscall on [FERenderPlugin+0x54], no arguments): the front end's screens
+// (pause, start and results menus in a race), called by the same overlay pass at 0x42881F. In the
+// eye passes it would be drawn into both eyes alike (flat, at no depth, through the scene), so it
+// goes into the HUD's image with the race HUD.
+constexpr build::Site kFeRender[build::Count] = {{0x492BB0, "56 8b f1 80 7e 59 00 74 39"}};
+constexpr uintptr_t kFeRenderReturn = 0x428824;
+constexpr build::Site kWait[build::Count] = {{0x8E88E0, "55 8b ec 51 53 8b 5d 0c 56 57 8d 04 9d 00 00 00 00"}};
+// Shadows::Render(frame, camera, viewData, scene) (thiscall on [view+0x2C], ret 0x10), called by
+// View::Draw at 0x44AF6B after the main RenderWithCamera: fits the sun's cascades (three 1024x1024
+// R32F maps) to the camera's frustum (its view x projection +0x190, fov +0xE4, aspect +0xF0) and
+// draws them.
+constexpr build::Site kShadows[build::Count] = {{0x4205C0, "53 8b dc 83 ec 08 83 e4 f0 83 c4 04 55 8b 6b 04"}};
+// CarManager::SelectLods(viewProjection, fov, far, a, b) (thiscall, ret 0x14), called with a
+// camera's +0x190, +0xE4 and +0xEC (0x8593D0, 0x8520D0): for each car (slots [mgr+0x690+i*4]) it
+// tests the bounding box against the frustum planes of viewProjection; a car outside them gets the
+// far distance as its LOD metric (the lowest detail), the others distance / field of view. Then
+// budgets per LOD level are handed out nearest first and written to [mgr+0xAA4+i*4].
+constexpr build::Site kSelectLods[build::Count] = {{0x840AC0, "55 8b ec 83 e4 f0 81 ec 44 03 00 00 8b 45 08"}};
+// Inside Shadows::Render, after the three cascades are fitted and drawn (loop 0x421FE0..0x422430):
+// it copies the camera's world, view, fov and aspect (0x42244B) to build the receiver's matrices
+// (view space -> each cascade) for the main pass. Those must be the eye's.
+constexpr build::Site kShadowReceivers[build::Count] = {{0x42244B, "8b 43 0c 0f 28 80 80 00 00 00"}};
+// Shadows::DrawCascade (thiscall, 8 arguments, ret 0x20; 0 = done), called once per cascade at
+// 0x422415 in that loop: sets the cascade's 1024x1024 target and draws the shadow casters into it.
+// With the cascades fitted to the same camera in both eyes, the second eye uses the maps the first
+// one drew (DIRT1VR_SHADOWS_ONCE, on by default).
+constexpr build::Site kShadowCascade[build::Count] = {{0x41F0A0, "55 8b ec 83 e4 f0 83 ec 74 53 56 8b f1 83 7e 08 00"}};
+constexpr uintptr_t kMainViewVtable = 0xAAA418;
+constexpr uintptr_t kCameraVtable = 0xB11950;
+constexpr unsigned kWorld = 0x80, kFov = 0xE4, kAspect = 0xF0, kProjection = 0x110, kSavedBegin = 0x80, kSavedEnd = 0x1D0;
+
+using ThisCall3 = uint32_t(__fastcall*)(void* self, void* edx, uint32_t a, uint32_t b, uint32_t c);
+using ThisCall0 = uint32_t(__fastcall*)(void* self, void* edx);
+using WaitFn = uint32_t(__stdcall*)(void** objects, uint32_t count, uint32_t timeout, uint32_t waitAll, uint32_t* index);
+ThisCall3 realDraw{};
+ThisCall0 realUpdateView{}, realUpdateProjection{};
+WaitFn realWait{};
+using ShadowsFn = uint32_t(__fastcall*)(void* self, void* edx, uint32_t frame, BYTE* camera, uint32_t data, uint32_t scene);
+ShadowsFn realShadows{};
+using CascadeFn = uint32_t(__fastcall*)(void* self, void* edx, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+CascadeFn realCascade{};
+unsigned cascadesSkipped = 0;
+double shadowMs[2]{}; // time in Shadows::Render per eye, summed over the timing window
+// The camera the shadow cascades are fitted to in the eye passes: the game's own camera (not head
+// tracked), its field of view widened to cover both eyes. Built once per frame in HookDraw.
+BYTE shadowCamera[kSavedEnd - kSavedBegin];
+bool shadowCameraValid = false;
+unsigned shadowFits = 0;
+using SelectLodsFn = uint32_t(__fastcall*)(void* self, void* edx, const float* viewProjection, float fov, float farPlane, uint32_t a,
+                                          uint32_t b);
+SelectLodsFn realSelectLods{};
+ULONGLONG lastStereoTick = 0;   // GetTickCount64 of the last frame drawn per eye
+unsigned lodWidened = 0;
+void* carManager{};        // the race's CarManager, from its SelectLods calls
+using RenderPluginFn = uint32_t(__fastcall*)(void* manager, void* edx, void* plugin);
+RenderPluginFn realRenderPlugin{};
+void* hudManager{};        // the HUD held back from the eyes this frame (null: none)
+void* hudPlugin{};
+ThisCall0 realFeRender{};
+void* feRenderer{};        // the front end held back from the eyes this frame (null: none)
+unsigned hudFrames = 0, hudFailures = 0;
+DWORD drawThread = 0;      // the thread running the eye pass
+uintptr_t skippedWaits[16]{};
+
+int eye = -1;              // eye being drawn, -1 outside the eye pass
+BYTE* camera{};            // the main camera during the eye pass
+vr::Eye eyes[2];
+float eyeWorld[16]{};      // the current eye's camera world matrix
+IDirect3DSurface9* resolved{}; // back-buffer-sized copy of the back buffer (it is multisampled)
+D3DSURFACE_DESC resolvedDesc{};
+unsigned stereoFrames = 0, failedCopies = 0;
+
+void MultiplyRows(const float* a, const float* b, float* out) {
+    for(int r = 0; r < 4; ++r)
+        for(int c = 0; c < 4; ++c)
+            out[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + a[r * 4 + 3] * b[12 + c];
+}
+
+BYTE* MainCamera(void* view) {
+    const auto plugin = *reinterpret_cast<BYTE* const*>(static_cast<BYTE*>(view) + 0x24);
+    if(!plugin) return nullptr;
+    const auto node = *reinterpret_cast<BYTE* const*>(plugin + 0x54);
+    return node && *reinterpret_cast<const uintptr_t*>(node) == kCameraVtable ? node : nullptr;
+}
+
+// The eye's field of view in the x/y terms of the camera's projection (row vectors, -Z ahead:
+// x_ndc = (x * m00 + z * m20) / -z). Depth terms stay the game's.
+void ApplyEyeProjection(BYTE* node) {
+    const vr::Eye& e = eyes[eye];
+    auto m = reinterpret_cast<float*>(node + kProjection);
+    m[0] = 2 / (e.tanRight - e.tanLeft);
+    m[5] = 2 / (e.tanUp - e.tanDown);
+    m[8] = (e.tanRight + e.tanLeft) / (e.tanRight - e.tanLeft);
+    m[9] = (e.tanUp + e.tanDown) / (e.tanUp - e.tanDown);
+}
+
+bool inShadows = false;   // the shadow fit is running with shadowCamera in the main camera
+
+uint32_t __fastcall HookUpdateView(void* self, void*) {
+    if(eye >= 0 && !inShadows && self == camera) memcpy(camera + kWorld, eyeWorld, sizeof eyeWorld); // in case the game rewrote it
+    return realUpdateView(self, nullptr);
+}
+
+uint32_t __fastcall HookUpdateProjection(void* self, void*) {
+    const uint32_t result = realUpdateProjection(self, nullptr);
+    if(eye >= 0 && !inShadows && self == camera) {
+        ApplyEyeProjection(camera);
+        HookUpdateView(camera, nullptr); // view x projection with the eye's projection
+    }
+    return result;
+}
+
+// The second eye draws the frame again, and some of the engine's render plugins (CameraPlugin's
+// render stage 0x432D60, for one) wait on a job that is signalled once per frame: the first eye
+// consumed it, so the second would wait forever. In the second eye pass a wait on the render thread
+// only takes what is already signalled.
+uint32_t __stdcall HookWait(void** objects, uint32_t count, uint32_t timeout, uint32_t waitAll, uint32_t* index) {
+    if(eye < 1 || GetCurrentThreadId() != drawThread || !count || count > MAXIMUM_WAIT_OBJECTS)
+        return realWait(objects, count, timeout, waitAll, index);
+    HANDLE handles[MAXIMUM_WAIT_OBJECTS];
+    for(uint32_t i = 0; i < count; ++i) {
+        void* object = objects[i];
+        const auto handleOf = reinterpret_cast<HANDLE(__fastcall*)(void*, void*)>((*static_cast<void***>(object))[3]);
+        handles[i] = handleOf(object, nullptr);
+    }
+    const BOOL all = (waitAll & 0xFF) != 0;
+    const DWORD result = WaitForMultipleObjects(count, handles, all, 0);
+    if(result == WAIT_TIMEOUT) {
+        const auto caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+        for(auto& seen : skippedWaits) {
+            if(seen == caller) break;
+            if(!seen) {
+                seen = caller;
+                Log("stereo: second eye skips a once-per-frame wait (called from %08x, %u objects)", unsigned(caller), count);
+                break;
+            }
+        }
+    }
+    if(!all && index) *index = result < WAIT_OBJECT_0 + count ? result - WAIT_OBJECT_0 : 0;
+    return 0;
+}
+
+// In the eye passes the shadow cascades are fitted to shadowCamera instead of the eye: the same
+// maps in both eyes, holding still when the head turns. The eye's camera is put back afterwards.
+BYTE eyeCamera[kSavedEnd - kSavedBegin]; // the eye's camera while shadowCamera stands in for it
+void* realShadowReceivers{};
+
+// Called at 0x42244B (ShadowReceiverStub): the cascades are fitted and drawn; the receivers are
+// computed from the camera, so the eye's goes back in.
+void __stdcall OnShadowReceivers() {
+    if(!inShadows || GetCurrentThreadId() != drawThread) return;
+    memcpy(camera + kSavedBegin, eyeCamera, sizeof eyeCamera);
+    inShadows = false;
+}
+
+__declspec(naked) void ShadowReceiverStub() {
+    __asm {
+        pushad
+        pushfd
+        call OnShadowReceivers
+        popfd
+        popad
+        jmp dword ptr [realShadowReceivers]
+    }
+}
+
+// The second eye pass keeps the first eye's shadow maps: the cascades are fitted to the same camera.
+uint32_t __fastcall HookCascade(void* self, void*, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g,
+                                uint32_t h) {
+    if(eye == 1 && inShadows && GetCurrentThreadId() == drawThread) {
+        if(++cascadesSkipped == 1) Log("stereo: the second eye uses the first eye's shadow maps (DIRT1VR_SHADOWS_ONCE=0 draws them per eye)");
+        return 0;
+    }
+    return realCascade(self, nullptr, a, b, c, d, e, f, g, h);
+}
+
+uint32_t __fastcall HookShadows(void* self, void*, uint32_t frame, BYTE* node, uint32_t data, uint32_t scene) {
+    if(eye < 0 || node != camera || !shadowCameraValid || !realShadowReceivers || GetCurrentThreadId() != drawThread)
+        return realShadows(self, nullptr, frame, node, data, scene);
+    memcpy(eyeCamera, camera + kSavedBegin, sizeof eyeCamera);
+    memcpy(camera + kSavedBegin, shadowCamera, sizeof shadowCamera);
+    inShadows = true;
+    LARGE_INTEGER start, end, frequency;
+    QueryPerformanceCounter(&start);
+    const uint32_t result = realShadows(self, nullptr, frame, node, data, scene);
+    QueryPerformanceCounter(&end);
+    QueryPerformanceFrequency(&frequency);
+    if(eye == 0 || eye == 1) shadowMs[eye] += double(end.QuadPart - start.QuadPart) * 1000.0 / double(frequency.QuadPart);
+    inShadows = false;
+    memcpy(camera + kSavedBegin, eyeCamera, sizeof eyeCamera);
+    if(++shadowFits == 1) Log("stereo: shadows fitted to the game camera (fov %.1f deg, aspect %.3f), not the eyes",
+                              *reinterpret_cast<const float*>(shadowCamera + kFov - kSavedBegin),
+                              *reinterpret_cast<const float*>(shadowCamera + kAspect - kSavedBegin));
+    return result;
+}
+
+// The game's camera with a symmetric field of view wide enough for both eyes, for the shadow fit.
+void BuildShadowCamera() {
+    shadowCameraValid = false;
+    if(!realShadows) return;
+    float tanX = 0, tanY = 0;
+    for(const vr::Eye& e : eyes) {
+        tanX = (std::max)({tanX, std::fabs(e.tanLeft), std::fabs(e.tanRight)});
+        tanY = (std::max)({tanY, std::fabs(e.tanUp), std::fabs(e.tanDown)});
+    }
+    if(tanX <= 0 || tanY <= 0) return;
+    auto fov = reinterpret_cast<float*>(camera + kFov);
+    auto aspect = reinterpret_cast<float*>(camera + kAspect);
+    const float gameFov = *fov, gameAspect = *aspect;
+    // Never narrower than the game's own view.
+    const float gameTanY = std::tan(gameFov * 0.5f * 3.14159265f / 180);
+    tanY = (std::max)(tanY, gameTanY);
+    tanX = (std::max)(tanX, gameTanY * gameAspect);
+    *fov = 2 * std::atan(tanY) * 180 / 3.14159265f;
+    *aspect = tanX / tanY;
+    realUpdateProjection(camera, nullptr); // eye is -1: the game's projection for the new fov/aspect
+    realUpdateView(camera, nullptr);
+    memcpy(shadowCamera, camera + kSavedBegin, sizeof shadowCamera);
+    *fov = gameFov;
+    *aspect = gameAspect;
+    shadowCameraValid = true;
+}
+
+// ---- which camera the race shows ----
+// The player's car is the car manager's first slot (it always gets the best detail). A car keeps
+// its world matrix at +0x40 (rows right, up, forward, position) and its local bounding box at
+// +0xC0 (minimum) and +0xD0 (maximum), as CarManager::SelectLods reads them. The camera counts as
+// in the car (cockpit, dashboard, bonnet, bumper: stereo) when it is inside that box grown by
+// kCarMargin; chase cameras (4 m and more behind), trackside flybys and replay cameras are outside
+// (flat screen, unless DIRT1VR_STEREO_OUTSIDE=1).
+constexpr float kCarMargin = 0.25f;
+enum class View { Unknown, InCar, Outside };
+View shownView = View::Unknown, candidateView = View::Unknown;
+unsigned candidateFrames = 0;
+
+View Classify(const BYTE* node, float (&local)[3], float (&extent)[6]) {
+    const auto* manager = static_cast<const BYTE*>(carManager);
+    if(!manager) return View::Unknown;
+    __try {
+        if(*reinterpret_cast<const int*>(manager + 0x38) < 1) return View::Unknown;
+        const auto* car = *reinterpret_cast<const BYTE* const*>(manager + 0x690);
+        if(!car) return View::Unknown;
+        const auto* world = reinterpret_cast<const float*>(car + 0x40);
+        const auto* cameraPosition = reinterpret_cast<const float*>(node + kWorld + 48);
+        const float d[3] = {cameraPosition[0] - world[12], cameraPosition[1] - world[13], cameraPosition[2] - world[14]};
+        for(int axis = 0; axis < 3; ++axis) {
+            const float* row = world + axis * 4;
+            const float length = std::sqrt(row[0] * row[0] + row[1] * row[1] + row[2] * row[2]);
+            local[axis] = length > 0 ? (d[0] * row[0] + d[1] * row[1] + d[2] * row[2]) / length : 0;
+        }
+        const auto* low = reinterpret_cast<const float*>(car + 0xC0);
+        const auto* high = reinterpret_cast<const float*>(car + 0xD0);
+        bool boxValid = true;
+        for(int axis = 0; axis < 3; ++axis) {
+            extent[axis] = low[axis];
+            extent[3 + axis] = high[axis];
+            boxValid = boxValid && std::isfinite(low[axis]) && std::isfinite(high[axis]) && low[axis] < high[axis] &&
+                       high[axis] - low[axis] < 15;
+        }
+        if(!boxValid) { // a car-sized box around its origin
+            const float fallback[6] = {-1.2f, -0.5f, -2.6f, 1.2f, 2.0f, 2.6f};
+            memcpy(extent, fallback, sizeof extent);
+        }
+        for(int axis = 0; axis < 3; ++axis)
+            if(local[axis] < extent[axis] - kCarMargin || local[axis] > extent[3 + axis] + kCarMargin) return View::Outside;
+        return View::InCar;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        return View::Unknown;
+    }
+}
+
+// Steady cockpit (DIRT1VR_STEADY_COCKPIT, on by default): in the car, the game camera's pose
+// relative to the player's car is averaged over about a second, so the head-cam's body and head
+// movement, G-force lean and shake (cameras.xml bodyInertia, headInertia, ...) no longer move the
+// eyes inside the car; the headset alone does. Camera changes and looks (a jump of 30 cm or
+// a turn of more than 30 degrees) take the new pose at once.
+bool PlayerCarWorld(float (&world)[16]) {
+    const auto* manager = static_cast<const BYTE*>(carManager);
+    if(!manager) return false;
+    __try {
+        if(*reinterpret_cast<const int*>(manager + 0x38) < 1) return false;
+        const auto* car = *reinterpret_cast<const BYTE* const*>(manager + 0x690);
+        if(!car) return false;
+        memcpy(world, car + 0x40, sizeof world);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    for(float v : world)
+        if(!std::isfinite(v)) return false;
+    return true;
+}
+
+// Rows 0-2 made orthonormal (row 2 kept, then row 1, then row 0), each keeping its direction.
+void Orthonormalize(float* m) {
+    auto dot = [&](int a, int b) { return m[a * 4] * m[b * 4] + m[a * 4 + 1] * m[b * 4 + 1] + m[a * 4 + 2] * m[b * 4 + 2]; };
+    auto scale = [&](int a) {
+        const float length = std::sqrt(dot(a, a));
+        for(int i = 0; i < 3; ++i) m[a * 4 + i] /= length > 1e-6f ? length : 1;
+    };
+    auto remove = [&](int a, int b) {
+        const float d = dot(a, b);
+        for(int i = 0; i < 3; ++i) m[a * 4 + i] -= d * m[b * 4 + i];
+    };
+    scale(2);
+    remove(1, 2);
+    scale(1);
+    remove(0, 2);
+    remove(0, 1);
+    scale(0);
+}
+
+void SteadyCockpit(float (&head)[16]) {
+    static float smooth[16]{};
+    static bool have = false;
+    static LARGE_INTEGER last{}, frequency{};
+    static unsigned logged = 0;
+    float car[16];
+    if(!PlayerCarWorld(car)) {
+        have = false;
+        return;
+    }
+    float rigid[16];
+    memcpy(rigid, car, sizeof rigid);
+    Orthonormalize(rigid);
+    float inverse[16]{}; // of the rigid car pose (row vectors: rotation transposed, then the position)
+    for(int r = 0; r < 3; ++r)
+        for(int c = 0; c < 3; ++c) inverse[r * 4 + c] = rigid[c * 4 + r];
+    for(int c = 0; c < 3; ++c) inverse[12 + c] = -(car[12] * rigid[c * 4] + car[13] * rigid[c * 4 + 1] + car[14] * rigid[c * 4 + 2]);
+    inverse[15] = 1;
+    float local[16];
+    MultiplyRows(head, inverse, local);
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if(!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
+    const double dt = have ? double(now.QuadPart - last.QuadPart) / double(frequency.QuadPart) : 1e9;
+    last = now;
+    const float move[3] = {local[12] - smooth[12], local[13] - smooth[13], local[14] - smooth[14]};
+    const float turn = local[8] * smooth[8] + local[9] * smooth[9] + local[10] * smooth[10]; // cos of the angle between the back rows
+    if(!have || dt > 0.5 || std::sqrt(move[0] * move[0] + move[1] * move[1] + move[2] * move[2]) > 0.3f || turn < 0.866f) {
+        if(have && logged < 10 && dt <= 0.5) {
+            ++logged;
+            Log("steady cockpit: the camera moved in the car (%.2f m, %.0f degrees): taken as it is", std::sqrt(move[0] * move[0] + move[1] * move[1] + move[2] * move[2]),
+                std::acos((std::max)(-1.0f, (std::min)(1.0f, turn))) * 57.2958f);
+        }
+        memcpy(smooth, local, sizeof smooth);
+        have = true;
+    } else {
+        const float a = float(1 - std::exp(-dt / 1.0));
+        for(int i = 0; i < 15; ++i)
+            if(i % 4 != 3) smooth[i] += (local[i] - smooth[i]) * a;
+        Orthonormalize(smooth);
+    }
+    { // how much movement the game made in the car, and how much was taken out, every 600 frames
+        static float most = 0, mostTurn = 0;
+        static unsigned frames = 0;
+        const float d[3] = {local[12] - smooth[12], local[13] - smooth[13], local[14] - smooth[14]};
+        most = (std::max)(most, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+        const float c = local[8] * smooth[8] + local[9] * smooth[9] + local[10] * smooth[10];
+        mostTurn = (std::max)(mostTurn, std::acos((std::max)(-1.0f, (std::min)(1.0f, c))) * 57.2958f);
+        if(++frames == 600) {
+            Log("steady cockpit: the game moved the camera in the car by up to %.1f cm and %.1f degrees in the last 600 frames; the eyes stayed with the car",
+                most * 100, mostTurn);
+            frames = 0;
+            most = mostTurn = 0;
+        }
+    }
+    float steady[16];
+    MultiplyRows(smooth, rigid, steady);
+    for(int i = 0; i < 12; ++i)
+        if(i % 4 != 3) head[i] = steady[i]; // keep the rows' scale terms as the game had them
+    // position: the averaged seat in the car's current pose
+    head[12] = smooth[12] * rigid[0] + smooth[13] * rigid[4] + smooth[14] * rigid[8] + car[12];
+    head[13] = smooth[12] * rigid[1] + smooth[13] * rigid[5] + smooth[14] * rigid[9] + car[13];
+    head[14] = smooth[12] * rigid[2] + smooth[13] * rigid[6] + smooth[14] * rigid[10] + car[14];
+    static bool once = false;
+    if(!once) {
+        once = true;
+        Log("steady cockpit: on (the cockpit camera follows the car body; DIRT1VR_STEADY_COCKPIT=0 turns it off)");
+    }
+}
+
+// The player car's id, its folder under cars\ ("sil"): the car's data path, "neon:/data/cars/<id>",
+// in one of the entries of the car's resource list (car + 0xE0; the entry's +4 points to it; found
+// on xr-sim for 1.21, at a different place per car). Refreshed about once a second.
+char carId[16]{};
+double lastEyePassMs = 0;
+unsigned carIdAge = 0;
+
+void UpdateCarId() {
+    if(carIdAge++ % 60 != 0) return;
+    char id[16]{};
+    const auto* manager = static_cast<const BYTE*>(carManager);
+    constexpr char kPrefix[] = "neon:/data/cars/";
+    if(manager) {
+        __try {
+            const auto* car = *reinterpret_cast<const BYTE* const*>(manager + 0x690);
+            const auto* list = car ? *reinterpret_cast<const BYTE* const*>(car + 0xE0) : nullptr;
+            for(int at = 0; list && at < 0x400 && !id[0]; at += 4) {
+                const auto* entry = *reinterpret_cast<const BYTE* const*>(list + at);
+                if(reinterpret_cast<uintptr_t>(entry) < 0x10000 || IsBadReadPtr(entry, 8)) continue;
+                const char* path = *reinterpret_cast<const char* const*>(entry + 4);
+                if(reinterpret_cast<uintptr_t>(path) < 0x10000 || IsBadReadPtr(path, 32) || strncmp(path, kPrefix, sizeof kPrefix - 1) != 0) continue;
+                const char* name = path + sizeof kPrefix - 1;
+                size_t n = 0;
+                while(n < sizeof id - 1 && (isalnum(static_cast<unsigned char>(name[n])) || name[n] == '_')) ++n;
+                if(n > 0 && (name[n] == 0 || name[n] == '/')) memcpy(id, name, n);
+            }
+        } __except(EXCEPTION_EXECUTE_HANDLER) {
+            id[0] = 0;
+        }
+    }
+    if(strcmp(id, carId) != 0) {
+        Log("stereo: player car %s", id[0] ? id : "(none)");
+        strcpy_s(carId, id);
+    }
+}
+
+// Whether this frame may be drawn per eye: in the car always, outside it only with
+// DIRT1VR_STEREO_OUTSIDE. A change of camera takes effect after it held for 30 frames (a flyby passing the car stays flat).
+bool StereoView(const BYTE* node) {
+    float local[3]{}, extent[6]{};
+    const View view = Classify(node, local, extent);
+    if(view != candidateView) {
+        candidateView = view;
+        candidateFrames = 0;
+    }
+    if(view != shownView && ++candidateFrames >= 30) {
+        shownView = view;
+        Log("stereo: camera %s (%.2f right, %.2f up, %.2f ahead of the car; car box %.2f..%.2f, %.2f..%.2f, %.2f..%.2f)%s",
+            view == View::InCar ? "in the car" : view == View::Outside ? "outside the car" : "not known (no car)", local[0], local[1],
+            local[2], extent[0], extent[3], extent[1], extent[4], extent[2], extent[5],
+            view == View::InCar || GetConfig().stereoOutside ? ": per eye" : ": flat screen");
+    }
+    return shownView == View::InCar || GetConfig().stereoOutside;
+}
+
+bool IsCameraNode(const BYTE* node) {
+    __try {
+        return *reinterpret_cast<const uintptr_t*>(node) == kCameraVtable;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// While VR draws the race per eye the player can look anywhere, so no car may be culled to the
+// lowest detail for being outside the game's forward view: the frustum the LOD selection tests is
+// replaced by a box around the camera reaching its far plane, which every car is inside. Distance
+// still sets the detail.
+uint32_t __fastcall HookSelectLods(void* self, void*, const float* viewProjection, float fov, float farPlane, uint32_t a, uint32_t b) {
+    carManager = self;
+    if(!GetConfig().carLod) return realSelectLods(self, nullptr, viewProjection, fov, farPlane, a, b);
+    static unsigned calls = 0;
+    if(++calls == 1)
+        Log("stereo: car detail selection #%u from %08x (camera node %d, stereo %d)", calls, unsigned(uintptr_t(_ReturnAddress())),
+            viewProjection && IsCameraNode(reinterpret_cast<const BYTE*>(viewProjection) - 0x190) ? 1 : 0,
+            GetTickCount64() - lastStereoTick <= 1000 ? 1 : 0);
+    if(!viewProjection || GetTickCount64() - lastStereoTick > 1000)
+        return realSelectLods(self, nullptr, viewProjection, fov, farPlane, a, b);
+    // The camera's position: the node's world matrix when the matrix is a camera node's (+0x190),
+    // else the one the manager keeps for its distances (+0xA90, written by the camera code at
+    // 0x44DBEE/0x44E2B5). The race calls this from its update thread (0x852757) with a matrix of its own.
+    const BYTE* node = reinterpret_cast<const BYTE*>(viewProjection) - 0x190;
+    const float* position = IsCameraNode(node) ? reinterpret_cast<const float*>(node + kWorld + 48)
+                                               : reinterpret_cast<const float*>(static_cast<const BYTE*>(self) + 0xA90);
+    const float radius = (std::max)(farPlane, 100.0f);
+    alignas(16) static float box[16];
+    memset(box, 0, sizeof box);
+    box[0] = box[5] = 1 / radius;
+    // Depth runs against world z, as the game's projections do (their depth grows along -Z of a
+    // right-handed view): the planes the game derives face inwards only for a mirrored matrix.
+    box[10] = -0.5f / radius;
+    box[12] = -position[0] / radius;
+    box[13] = -position[1] / radius;
+    box[14] = 0.5f + position[2] * 0.5f / radius;
+    box[15] = 1;
+    if(++lodWidened == 1) Log("stereo: car detail chosen by distance only in VR (box of %.0f m around the camera)", radius);
+    const uint32_t result = realSelectLods(self, nullptr, box, fov, farPlane, a, b);
+    { // the detail each car got (0 best), when it changes, at most every 2 s
+        static char logged[160];
+        static ULONGLONG loggedAt = 0;
+        const BYTE* manager = static_cast<const BYTE*>(self);
+        const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
+        char line[160]{};
+        int length = 0;
+        for(int i = 0; i < cars && length < 140; ++i)
+            length += sprintf_s(line + length, sizeof line - length, " %d", *reinterpret_cast<const int*>(manager + 0xAA4 + i * 4));
+        if(strcmp(line, logged) && GetTickCount64() - loggedAt > 2000) {
+            strcpy_s(logged, line);
+            loggedAt = GetTickCount64();
+            Log("stereo: car detail levels:%s", line);
+        }
+    }
+    return result;
+}
+
+// In the eye passes the race HUD is not drawn into the eyes: it is drawn once, after them, into its
+// own image (DrawHud).
+uint32_t __fastcall HookRenderPlugin(void* manager, void*, void* plugin) {
+    if(eye >= 0 && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kOsdRenderReturn) {
+        hudManager = manager;
+        hudPlugin = plugin;
+        return 0;
+    }
+    return realRenderPlugin(manager, nullptr, plugin);
+}
+
+uint32_t __fastcall HookFeRender(void* renderer, void*) {
+    if(eye >= 0 && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kFeRenderReturn) {
+        feRenderer = renderer;
+        return 0;
+    }
+    return realFeRender(renderer, nullptr);
+}
+
+void DrawHud(IDirect3DDevice9* device) {
+    void* manager = hudManager;
+    void* plugin = hudPlugin;
+    void* fe = feRenderer;
+    hudManager = hudPlugin = feRenderer = nullptr;
+    if(!plugin && !fe) return;
+    IDirect3DSurface9* back{};
+    D3DSURFACE_DESC desc{};
+    if(SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) {
+        back->GetDesc(&desc);
+        back->Release();
+    }
+    IDirect3DSurface9* hud = vr::HudTarget(device, desc.Width, desc.Height);
+    if(!hud) {
+        if(++hudFailures <= 3) Log("stereo: no HUD image (%ux%u); the HUD is not shown", desc.Width, desc.Height);
+        return;
+    }
+    IDirect3DSurface9 *savedTarget{}, *savedDepth{};
+    D3DVIEWPORT9 savedViewport{};
+    device->GetRenderTarget(0, &savedTarget);
+    device->GetDepthStencilSurface(&savedDepth);
+    device->GetViewport(&savedViewport);
+    device->SetRenderTarget(0, hud);
+    device->SetDepthStencilSurface(nullptr);
+    device->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
+    if(plugin) realRenderPlugin(manager, nullptr, plugin);
+    if(fe) realFeRender(fe, nullptr);
+    device->SetRenderTarget(0, savedTarget);
+    device->SetDepthStencilSurface(savedDepth);
+    device->SetViewport(&savedViewport);
+    if(savedTarget) savedTarget->Release();
+    if(savedDepth) savedDepth->Release();
+    vr::MarkHudFrame();
+    if(++hudFrames == 1) Log("stereo: race HUD drawn into its own %ux%u image", desc.Width, desc.Height);
+    static bool feLogged = false;
+    if(fe && !feLogged) {
+        feLogged = true;
+        Log("stereo: front-end screens (race menus) drawn into the HUD image");
+    }
+}
+
+bool CopyToEye(IDirect3DDevice9* device, const vr::Eye& e) {
+    IDirect3DSurface9* back{};
+    if(FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) return false;
+    D3DSURFACE_DESC desc{};
+    back->GetDesc(&desc);
+    bool ok = true;
+    IDirect3DSurface9* source = back;
+    if(desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
+        if(resolved && (resolvedDesc.Width != desc.Width || resolvedDesc.Height != desc.Height || resolvedDesc.Format != desc.Format)) {
+            resolved->Release();
+            resolved = nullptr;
+        }
+        if(!resolved) {
+            ok = SUCCEEDED(device->CreateRenderTarget(desc.Width, desc.Height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &resolved, nullptr));
+            if(ok) resolved->GetDesc(&resolvedDesc);
+            Log("stereo: resolve target %ux%u fmt %d: %s", desc.Width, desc.Height, desc.Format, ok ? "ok" : "FAILED");
+        }
+        ok = ok && SUCCEEDED(device->StretchRect(back, nullptr, resolved, nullptr, D3DTEXF_NONE));
+        source = resolved;
+    }
+    ok = ok && SUCCEEDED(device->StretchRect(source, nullptr, e.target, nullptr, D3DTEXF_LINEAR));
+    back->Release();
+    return ok;
+}
+
+// The game window (desktop mirror). Before Present (outside the game's scene): in 3D, mirror 1
+// draws the left eye into the back buffer, 2 both side by side (each squeezed to half the width),
+// 0 leaves it as the game drew it (the right eye, the last one drawn). Outside 3D the window shows
+// the game's picture. window_present.cpp puts the back buffer in the window.
+Microsoft::WRL::ComPtr<IDirect3DStateBlock9> mirrorState;
+bool mirrorPending = false; // the eyes of this frame wait to be mirrored
+
+uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t c) {
+    IDirect3DDevice9* device = ObservedDevice();
+    if(eye >= 0 || !device || *static_cast<const uintptr_t*>(view) != kMainViewVtable) return realDraw(view, nullptr, a, b, c);
+    BYTE* node = MainCamera(view);
+    UpdateCarId();
+    if(!node || !StereoView(node) || !vr::GetStereoEyes(device, eyes)) return realDraw(view, nullptr, a, b, c);
+    camera = node;
+    drawThread = GetCurrentThreadId();
+    BYTE saved[kSavedEnd - kSavedBegin];
+    memcpy(saved, camera + kSavedBegin, sizeof saved);
+    float headWorld[16];
+    memcpy(headWorld, camera + kWorld, sizeof headWorld);
+    if(GetConfig().steadyCockpit && shownView == View::InCar) SteadyCockpit(headWorld);
+    if(GetConfig().shadows) BuildShadowCamera();
+    memcpy(camera + kSavedBegin, saved, sizeof saved);
+    uint32_t result = 0;
+    bool copied = true;
+    LARGE_INTEGER passStart, passEnd, frequency;
+    QueryPerformanceCounter(&passStart);
+    for(int index = 0; index < 2; ++index) {
+        eye = index;
+        MultiplyRows(eyes[index].eyePose, headWorld, eyeWorld);
+        HookUpdateView(camera, nullptr);
+        result = realDraw(view, nullptr, a, b, c);
+        copied &= CopyToEye(device, eyes[index]);
+    }
+    eye = -1;
+    QueryPerformanceCounter(&passEnd);
+    QueryPerformanceFrequency(&frequency);
+    { // the eye passes' time on the render thread (CPU: the commands, and waits for the GPU), every 600 frames
+        static double total = 0;
+        static unsigned count = 0;
+        const double ms = double(passEnd.QuadPart - passStart.QuadPart) * 1000.0 / double(frequency.QuadPart);
+        total += ms;
+        lastEyePassMs = ms;
+        if(++count == 600) {
+            Log("stereo: eye passes %.2f ms a frame (shadows %.2f ms in the first eye, %.2f ms in the second)", total / count,
+                shadowMs[0] / count, shadowMs[1] / count);
+            total = 0;
+            count = 0;
+            shadowMs[0] = shadowMs[1] = 0;
+        }
+    }
+    memcpy(camera + kSavedBegin, saved, sizeof saved);
+    camera = nullptr;
+    mirrorPending = copied;
+    DrawHud(device);
+    if(!copied) {
+        if(++failedCopies <= 3) Log("stereo: copying an eye image failed");
+        return result;
+    }
+    vr::MarkStereoFrame();
+    lastStereoTick = GetTickCount64();
+    if(++stereoFrames == 1) {
+        const vr::Eye& e = eyes[0];
+        Log("stereo: first VR frame (%ux%u eyes, left fov tan L %.3f R %.3f U %.3f D %.3f, eye x offset %.4f m)", e.width, e.height,
+            e.tanLeft, e.tanRight, e.tanUp, e.tanDown, e.eyePose[12]);
+    }
+    return result;
+}
+
+template <class T> bool HookSite(const build::Site* site, const char* name, void* detour, T* original) {
+    if(!site || !build::Matches(*site)) {
+        Log("stereo: %s: the game's bytes at %08x are not as expected", name, site ? unsigned(site->at) : 0u);
+        return false;
+    }
+    MH_STATUS status = MH_CreateHook(reinterpret_cast<void*>(site->at), detour, reinterpret_cast<void**>(original));
+    if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(site->at));
+    Log("stereo: %s hook at %08x: %s", name, unsigned(site->at), MH_StatusToString(status));
+    return status == MH_OK;
+}
+
+} // namespace
+
+double EyePassMs() noexcept { return lastEyePassMs; }
+
+void PlayerCar(char (&id)[16]) noexcept {
+    memcpy(id, carId, sizeof id);
+    id[15] = 0;
+}
+
+void Install() noexcept {
+    const Config& config = GetConfig();
+    if(!config.vr || !GetHost().supported) return;
+    if(!config.stereo) {
+        Log("stereo: off (DIRT1VR_STEREO=0); VR uses the virtual screen");
+        return;
+    }
+    if(config.probe) {
+        Log("stereo: off while the probe runs (it hooks the same functions); VR uses the virtual screen");
+        return;
+    }
+    // The camera hooks first: View::Draw is only hooked when they are in place.
+    if(!HookSite(ForBuild(kUpdateView), "Camera::UpdateViewMatrices", reinterpret_cast<void*>(&HookUpdateView), &realUpdateView) ||
+       !HookSite(ForBuild(kUpdateProjection), "Camera::UpdateProjection", reinterpret_cast<void*>(&HookUpdateProjection),
+                 &realUpdateProjection) ||
+       !HookSite(ForBuild(kRenderPlugin), "PluginManager::Render", reinterpret_cast<void*>(&HookRenderPlugin), &realRenderPlugin) ||
+       !HookSite(ForBuild(kWait), "WaitOnSyncObjects", reinterpret_cast<void*>(&HookWait), &realWait) ||
+       !HookSite(ForBuild(kDraw), "View::Draw", reinterpret_cast<void*>(&HookDraw), &realDraw))
+        Log("stereo: not available; VR uses the virtual screen");
+    else if(!HookSite(ForBuild(kSelectLods), "CarManager::SelectLods", reinterpret_cast<void*>(&HookSelectLods), &realSelectLods))
+        realSelectLods = nullptr;
+    if(!realDraw) return;
+    if(!HookSite(ForBuild(kFeRender), "FERenderer::Render", reinterpret_cast<void*>(&HookFeRender), &realFeRender))
+        realFeRender = nullptr; // the race menus stay in the eyes
+    if(!config.shadows)
+        Log("stereo: shadows fitted per eye (DIRT1VR_SHADOWS=0)");
+    // The receivers' hook first: without it the stable shadow camera would misplace every shadow.
+    else if(!HookSite(ForBuild(kShadowReceivers), "Shadows::Render receivers", reinterpret_cast<void*>(&ShadowReceiverStub),
+                      &realShadowReceivers) ||
+            !HookSite(ForBuild(kShadows), "Shadows::Render", reinterpret_cast<void*>(&HookShadows), &realShadows))
+        realShadows = nullptr; // shadows stay per eye
+    if(realShadows && config.shadowsOnce &&
+       !HookSite(ForBuild(kShadowCascade), "Shadows::DrawCascade", reinterpret_cast<void*>(&HookCascade), &realCascade))
+        realCascade = nullptr; // drawn per eye
+}
+
+void BeforePresent(IDirect3DDevice9* device) noexcept {
+    const bool stereoFrame = mirrorPending;
+    mirrorPending = false;
+    if(!device || !GetConfig().vr) return;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> back;
+    if(FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) return;
+    D3DSURFACE_DESC desc{};
+    back->GetDesc(&desc);
+    HRESULT result = S_OK;
+    const unsigned mode = GetConfig().mirror;
+    const bool eyesShown = stereoFrame && mode != 0;
+    for(int i = 0; eyesShown && i < (mode == 1 ? 1 : 2) && SUCCEEDED(result); ++i) {
+        Microsoft::WRL::ComPtr<IDirect3DTexture9> texture;
+        result = eyes[i].target->GetContainer(IID_PPV_ARGS(&texture));
+        const RECT source{0, 0, LONG(eyes[i].width), LONG(eyes[i].height)};
+        const RECT half{i == 0 ? 0 : LONG(desc.Width / 2), 0, i == 0 ? LONG(desc.Width / 2) : LONG(desc.Width), LONG(desc.Height)};
+        if(SUCCEEDED(result))
+            result = vr::DrawDesktopMirror(device, back.Get(), desc, texture.Get(), eyes[i].width, eyes[i].height, source, mirrorState,
+                                           mode == 1 ? nullptr : &half);
+    }
+    static unsigned told = 0;
+    const unsigned what = eyesShown ? mode : 3;
+    if(!(told & (1u << what))) {
+        told |= 1u << what;
+        Log("stereo: the game window shows %s (%s)",
+            what == 1 ? "the left eye" : what == 2 ? "both eyes" : "the game's picture", SUCCEEDED(result) ? "ok" : "FAILED");
+    }
+}
+
+void OnReset() noexcept {
+    mirrorState.Reset();
+    if(resolved) {
+        resolved->Release();
+        resolved = nullptr;
+    }
+}
+
+} // namespace dirt1vr::stereo

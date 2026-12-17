@@ -1,0 +1,88 @@
+namespace DiRT1VR;
+
+internal static class Program
+{
+    // Held while the launcher runs, so that the installer does not replace or remove it mid-session.
+    public const string MutexName = "DiRT1VR.Launcher";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        // DiRT1VR.exe --recover-all: puts back what any unfinished session left in a game folder
+        // (used by the uninstaller). Exit code 0 when nothing is left pending.
+        if (args.Length > 0 && args[0] == "--recover-all") return RecoverAll();
+        // DiRT1VR.exe --runtimes <file>: writes what each VR runtime choice would use (support and tests).
+        if (args.Length == 2 && args[0] == "--runtimes")
+        {
+            OpenXrRuntimes.OtherManifest = LauncherSettings.Load().OtherRuntimeManifest;
+            File.WriteAllLines(args[1], OpenXrRuntimes.Choices.Select(choice => $"{OpenXrRuntimes.Label(choice)}: {OpenXrRuntimes.Describe(choice)}"));
+            return 0;
+        }
+        using var mutex = new Mutex(false, MutexName);
+        if (args.Length > 0 && args[0] == "--launch") return Launch(args[1..]);
+        ApplicationConfiguration.Initialize();
+        Application.Run(new MainForm());
+        return 0;
+    }
+
+    // DiRT1VR.exe --launch [--flat] [--game <folder>] [--runtime Default|VDXR|SteamVR|Oculus|Other]
+    // [--runtime-manifest <json>]: one session without the window, with the saved settings for the
+    // rest (--runtime-manifest alone means Other). Exit code: the game's, 2 when VR did not start,
+    // 3 when the session could not start.
+    private static int Launch(string[] args)
+    {
+        var settings = LauncherSettings.Load();
+        var vr = true;
+        var game = settings.GameFolder ?? GameInstall.Detect();
+        var runtime = settings.Runtime;
+        OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest;
+        for (var i = 0; i < args.Length; ++i)
+        {
+            if (args[i] is "--runtime" or "--game" or "--runtime-manifest" && i + 1 >= args.Length) return 3;
+            string Value() => ++i < args.Length ? args[i] : throw new ArgumentException($"{args[i - 1]} needs a value.");
+            switch (args[i])
+            {
+                case "--flat": vr = false; break;
+                case "--game": game = Value(); break;
+                case "--runtime":
+                    var name = Value();
+                    runtime = OpenXrRuntimes.Choices.FirstOrDefault(c => c.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? "?";
+                    break;
+                case "--runtime-manifest": OpenXrRuntimes.OtherManifest = Path.GetFullPath(Value()); runtime = OpenXrRuntimes.Other; break;
+                default: return 3;
+            }
+        }
+        if (game is null || !OpenXrRuntimes.Valid(runtime)) return 3;
+        try
+        {
+            var request = new SessionRequest(game, vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
+                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, settings.RendererEnvironment(), runtime);
+            var result = GameSession.RunAsync(request, new Progress<string>()).GetAwaiter().GetResult();
+            return result.VrProblem is null ? result.ExitCode : 2;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return 3;
+        }
+    }
+
+    private static int RecoverAll()
+    {
+        if (!Directory.Exists(SessionJournal.Folder)) return 0;
+        var failed = 0;
+        foreach (var path in Directory.GetFiles(SessionJournal.Folder, "*.json"))
+        {
+            try
+            {
+                var journal = System.Text.Json.JsonSerializer.Deserialize<SessionJournal>(File.ReadAllText(path));
+                if (journal is null || !GameSession.Recover(journal.Game, out var kept) || kept.Count == 0) continue;
+                ++failed; // files changed since the session wrote them: left in place, journal kept
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                ++failed;
+            }
+        }
+        return failed == 0 ? 0 : 1;
+    }
+}

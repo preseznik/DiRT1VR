@@ -1,0 +1,618 @@
+namespace DiRT1VR;
+
+// The launcher window: the game folder, VR settings, Launch VR / Launch, and Restore original files.
+internal sealed class MainForm : Form
+{
+    private readonly LauncherSettings settings = LauncherSettings.Load();
+    private readonly ComboBox folder = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
+    private readonly Label build = new() { AutoSize = true, Padding = new Padding(0, 4, 0, 4) };
+    private readonly ValueSlider eyePercent = new(50, 150, 5, "%");
+    private readonly ValueSlider fovPercent = new(70, 100, 5, "%");
+    private readonly ComboBox msaa = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "The game's setting", "Off", "2x", "4x" } };
+    private readonly Label eyeSize = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
+    private readonly ValueSlider screenDistance = new(50, 1000, 10, "cm");
+    private readonly ValueSlider screenWidth = new(50, 1000, 10, "cm");
+    private readonly ValueSlider screenHeight = new(-200, 200, 5, "cm");
+    private readonly ValueSlider screenCurve = new(0, 100, 10, "%");
+    private readonly CheckBox screenFollow = new() { Text = "The screen turns after you when you look away from it", AutoSize = true };
+    private readonly ValueSlider hudDistance = new(30, 1000, 10, "cm");
+    private readonly ValueSlider hudWidth = new(10, 1000, 10, "cm");
+    private readonly ValueSlider hudHeight = new(-100, 100, 1, "cm");
+    private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
+    private readonly CheckBox steadyCockpit = new() { Text = "Steady cockpit camera (no head bob, lean or shake from the game)", AutoSize = true };
+    private readonly CheckBox cockpitStart = new() { Text = "Start races in the cockpit", AutoSize = true };
+    private readonly ComboBox startView = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "Dashboard", "Helmet (head-cam)" } };
+    private readonly CheckBox fpsDisplay = new() { Text = "Frame rate display in the headset (Ctrl+F in the game)", AutoSize = true };
+    private readonly CheckBox levelHorizon = new() { Text = "Keep the horizon level when recentring (Ctrl+Delete)", AutoSize = true };
+    private readonly CheckBox diagnostics = new() { Text = "Diagnostic logging (larger logs, for bug reports)", AutoSize = true };
+    private readonly CheckBox stereoOutside = new() { Text = "3D outside the cockpit too (chase cameras, flybys, replays)", AutoSize = true };
+    private readonly ComboBox mirror = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "Right eye", "Left eye", "Both eyes" } };
+    private readonly ComboBox runtime = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+    private readonly Button runtimeBrowse = new() { Text = "Choose runtime .json…", AutoSize = true };
+    private readonly Label runtimeSummary = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
+    private readonly ListBox seats = new() { Height = 90, SelectionMode = SelectionMode.MultiExtended, IntegralHeight = false };
+    private readonly Button seatReset = new() { Text = "Reset selected", AutoSize = true };
+    private readonly Button seatResetAll = new() { Text = "Reset all", AutoSize = true };
+    private readonly Button launchVr = new() { Text = "Launch VR", AutoSize = true };
+    private readonly Button launchFlat = new() { Text = "Launch", AutoSize = true };
+    private readonly Button restore = new() { Text = "Restore original files", AutoSize = true };
+    private readonly Button defaults = new() { Text = "Restore defaults", AutoSize = true };
+    private readonly Button openLogs = new() { Text = "Open logs", AutoSize = true };
+    private readonly ToolTip tips = new() { AutoPopDelay = 20000 };
+    private readonly List<Section> sections = [];
+    private readonly Button help = new() { Text = "Help / About", AutoSize = true };
+    private readonly UpdatesPanel updates;
+    private readonly ShortcutBox recenterKey = new(modifiers: true), panelKey = new(modifiers: false), vrKey = new(modifiers: true), fpsKey = new(modifiers: true);
+    private readonly Label recenterButtonLabel = new() { AutoSize = true, Padding = new Padding(0, 6, 8, 0) };
+    private readonly Button recenterButtonSet = new() { Text = "Set…", AutoSize = true };
+    private readonly Button recenterButtonClear = new() { Text = "Clear", AutoSize = true };
+    private readonly Label keyHelp = new() { AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+    private DeviceButton? recenterDevice;
+    private readonly Label layersLabel = new() { AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
+    private readonly FlowLayoutPanel layersPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
+
+    // The OpenXR add-ons (implicit API layers) that load into 32-bit games, each with "turn off for DiRT".
+    private void ShowLayers()
+    {
+        layersPanel.Controls.Clear();
+        var layers = VrApiLayers.Installed32();
+        layersLabel.Text = layers.Count == 0
+            ? "OpenXR add-ons: none load into 32-bit games."
+            : "OpenXR add-ons that load into DiRT. If VR does not start or the picture is wrong, turn them off for DiRT (\u26A0: known to cause trouble in VR mods):";
+        foreach (var layer in layers)
+        {
+            var box = new CheckBox
+            {
+                Text = (layer.KnownTrouble || layer.Missing ? "\u26A0 " : "") + $"Off for DiRT: {layer.DisplayName}" + (layer.Missing ? " (DLL missing)" : ""),
+                AutoSize = true,
+                Checked = settings.DisabledLayers.Contains(layer.Name),
+                Tag = layer.Name,
+            };
+            Tip(box, $"{layer.Name}: {layer.Description}\nTicked, DiRT starts with {layer.DisableVariable}=1, so this add-on stays out of DiRT only; other programs keep it.\nManifest: {layer.ManifestPath}");
+            box.CheckedChanged += (_, _) =>
+            {
+                settings.DisabledLayers.RemoveAll(name => name == layer.Name);
+                if (box.Checked) settings.DisabledLayers.Add(layer.Name);
+            };
+            layersPanel.Controls.Add(box);
+        }
+    }
+    private readonly Label status = new() { AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
+
+    public MainForm()
+    {
+        Text = $"DiRT 1 VR {typeof(MainForm).Assembly.GetName().Version?.ToString(3)}";
+        AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(560, 420);
+        FormBorderStyle = FormBorderStyle.Sizable;
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(settings.WindowWidth >= 560 ? settings.WindowWidth : 680, settings.WindowHeight >= 420 ? settings.WindowHeight : 900);
+
+        // Game
+        var browse = new Button { Text = "Browse…", AutoSize = true };
+        browse.Click += (_, _) => Browse();
+        var game = Table();
+        game.Controls.Add(folder, 0, 0);
+        game.Controls.Add(browse, 1, 0);
+        game.Controls.Add(build, 0, 1);
+        game.SetColumnSpan(build, 2);
+        Tip(folder, "The DiRT folder: the one with DiRT.exe (version 1.2.0.0, patch 1.21). The list has every install found (Steam libraries, installed programs, X:\\Games).");
+
+        // VR runtime
+        var runtimeTable = Table();
+        Row(runtimeTable, "VR runtime", runtime, "The OpenXR runtime for DiRT. Default is Windows' active runtime; the others are used for DiRT only.");
+        Span(runtimeTable, runtimeBrowse);
+        Span(runtimeTable, runtimeSummary);
+        Span(runtimeTable, layersLabel);
+        Span(runtimeTable, layersPanel);
+        ShowLayers();
+
+        // VR view
+        var view = Table();
+        Row(view, "VR resolution", eyePercent, "The eye images' size, as a share of the headset's recommended size.");
+        Row(view, "Field of view", fovPercent, "100 % is the headset's whole view. Less leaves the edges black and draws smaller eye images: faster.");
+        Row(view, "Antialiasing", msaa, "MSAA for VR sessions (the game's own setting is put back after play). Off or 2x is much faster at the headset's eye size.");
+        Span(view, eyeSize);
+        Row(view, "Game window in 3D shows", mirror, "What the game window on the monitor shows while the race is in 3D.");
+        Span(view, cockpitStart, "Races start in the cockpit view chosen below; the game's own saved camera is left as it is.");
+        Row(view, "Cockpit view", startView, "Dashboard: the driver's seat without the helmet. Helmet: with the driver's arms, but on headsets with a wide outer view (Quest) the left eye can miss the steering wheel.");
+        Span(view, steadyCockpit, "In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you.");
+        Span(view, stereoOutside, "Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you.");
+        Span(view, largeAddressAware, "4 GB of address space for DiRT in VR instead of 2 GB. DiRT.exe is put back after play.");
+        Span(view, fpsDisplay, "Frame rate and frame times in the headset from the start. Ctrl+F switches it in the game.");
+
+        // Race HUD
+        var hud = Table();
+        Row(hud, "Distance", hudDistance, "How far ahead of you the race HUD is.");
+        Row(hud, "Width", hudWidth, "The race HUD's width.");
+        Row(hud, "Height", hudHeight, "Above (positive) or below (negative) your eyes.");
+
+        // Menu screen
+        var screen = Table();
+        Row(screen, "Distance", screenDistance, "How far ahead of you the flat screen is (menus, chase cameras, replays).");
+        Row(screen, "Width", screenWidth, "The flat screen's width.");
+        Row(screen, "Height", screenHeight, "How far above (or below) eye level the screen's middle is.");
+        Row(screen, "Curve", screenCurve, "0 % is flat; 100 % bends the screen around you, every point as far from you as its middle. Needs a runtime with curved layers (SteamVR, VDXR, Oculus).");
+        Span(screen, screenFollow, "When you look more than 30 degrees away from the menu screen, it turns after your view. Off: it stays where it was placed (recentre moves it).");
+
+        // Seat positions
+        var seatTable = Table();
+        Span(seatTable, new Label
+        {
+            Text = "Saved per car in the game's VR settings panel (Tab). A car without its own seat uses the seat for all cars.",
+            AutoSize = true,
+        });
+        seats.Dock = DockStyle.Fill;
+        Span(seatTable, seats, "Seat positions saved in the game, per car.");
+        var seatButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
+        seatButtons.Controls.AddRange([seatReset, seatResetAll]);
+        Span(seatTable, seatButtons);
+        Tip(seatReset, "Back to the game's camera position for the selected cars.");
+        Tip(seatResetAll, "Back to the game's camera position for every car.");
+        seatReset.Click += (_, _) => ResetSeats(seats.SelectedItems.Cast<SeatPosition>().Select(seat => seat.Car).ToList());
+        seatResetAll.Click += (_, _) => ResetSeats(SeatPositions.Load().Select(seat => seat.Car).ToList());
+        seats.SelectedIndexChanged += (_, _) => seatReset.Enabled = seats.SelectedItems.Count > 0;
+
+        // Controls
+        var controls = Table();
+        Span(controls, levelHorizon, "Recentring turns the view to where you look but keeps the horizon level. Off: it also takes your head's tilt.");
+        Row(controls, "Recentre", recenterKey, "Recentres the cockpit (or the menu screen). Click, then press the key with Ctrl, Alt or Shift if you want.");
+        var button = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0), WrapContents = true };
+        button.Controls.AddRange([recenterButtonLabel, recenterButtonSet, recenterButtonClear]);
+        Row(controls, "Recentre button", button, "A game controller's or wheel's button that recentres too. Set…, then press the button.");
+        Row(controls, "VR settings panel", panelKey, "Opens and closes the in-game VR settings panel (a key without Ctrl, Alt or Shift).");
+        Row(controls, "3D / flat screen", vrKey, "Switches the race between 3D and the flat screen.");
+        Row(controls, "Frame rate display", fpsKey, "Shows or hides the frame rate in the headset.");
+        recenterButtonSet.Click += async (_, _) => await CaptureButton();
+        recenterButtonClear.Click += (_, _) => { recenterDevice = null; ShowButton(); };
+        Span(controls, keyHelp);
+
+        // Logs
+        var logs = Table();
+        Span(logs, diagnostics, "Off by default. On, the renderer log also lists the game's scene-render calls and cameras.");
+        Span(logs, new Label { Text = $"The newest {LogCleanup.KeepNewest} sessions' logs always stay; older ones are removed after 30 days.", AutoSize = true });
+        Span(logs, openLogs);
+        Tip(openLogs, "Opens the newest session's log folder (launcher.log and proxy.log).");
+        openLogs.Click += (_, _) => OpenLogs();
+
+        // Updates
+        updates = new UpdatesPanel(settings, () => folder.Text.Trim(), tips);
+        updates.UpdateFound += found => { if (found is not null) status.Text = $"DiRT 1 VR {found.Tag} is available: see Updates."; };
+
+        var stack = new TableLayoutPanel
+        {
+            ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, Padding = new Padding(12, 4, 12, 4),
+        };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (var (title, body) in new (string, Control)[]
+                 {
+                     ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Logs", logs), ("Updates", updates),
+                 })
+        {
+            body.Dock = DockStyle.Fill;
+            var section = new Section(title, body) { Dock = DockStyle.Fill };
+            section.Collapsed = settings.CollapsedSections.Contains(title);
+            section.CollapsedChanged += (_, _) =>
+            {
+                settings.CollapsedSections = sections.Where(s => s.Collapsed).Select(s => s.Title).ToList();
+                SaveQuietly();
+            };
+            sections.Add(section);
+            stack.Controls.Add(section);
+        }
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        scroll.Controls.Add(stack);
+
+        var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
+        buttons.Controls.AddRange([launchVr, launchFlat, restore, defaults, help]);
+        Tip(help, "Instructions, keys, What's new, version and links.");
+        help.Click += (_, _) =>
+        {
+            using var about = new AboutForm();
+            about.ShowDialog(this);
+        };
+        Tip(launchVr, "Starts DiRT in the headset. The original files are put back when it ends.");
+        Tip(launchFlat, "Starts DiRT on the monitor, without VR.");
+        Tip(restore, "Puts the original game files back after a crash or a power cut.");
+        Tip(defaults, "Every VR setting above back to its default (not the game folder or the runtime).");
+        launchVr.Click += async (_, _) => await Launch(vr: true);
+        launchFlat.Click += async (_, _) => await Launch(vr: false);
+        restore.Click += (_, _) => Restore();
+        defaults.Click += (_, _) => RestoreDefaults();
+        status.Dock = DockStyle.Fill;
+        status.Padding = new Padding(0, 4, 0, 4);
+        var bottom = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(12, 4, 12, 8) };
+        bottom.Controls.Add(buttons, 0, 0);
+        bottom.Controls.Add(status, 0, 1);
+
+        Controls.Add(scroll);
+        Controls.Add(bottom);
+        // Labels wrap at the window's width.
+        scroll.Resize += (_, _) => FitWidth(scroll, stack);
+        Load += (_, _) => FitWidth(scroll, stack);
+        Shown += async (_, _) =>
+        {
+            // What's new, once after an update.
+            if (settings.LastVersion is { } last && last != Updates.CurrentVersion && Changelog.Read() is not null)
+            {
+                using var about = new AboutForm(tab: 2);
+                about.ShowDialog(this);
+            }
+            if (settings.LastVersion != Updates.CurrentVersion)
+            {
+                settings.LastVersion = Updates.CurrentVersion;
+                SaveQuietly();
+            }
+            await updates.Start();
+        };
+        FormClosing += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Normal)
+            {
+                settings.WindowWidth = Width;
+                settings.WindowHeight = Height;
+            }
+            Collect();
+            SaveQuietly();
+        };
+
+        var found = GameInstall.DetectAll();
+        folder.Items.AddRange([.. found]);
+        folder.Text = settings.GameFolder ?? found.FirstOrDefault() ?? "";
+        ShowValues();
+        foreach (var box in new[] { recenterKey, panelKey, vrKey, fpsKey }) box.Changed += (_, _) => ShowKeyHelp();
+        foreach (var choice in OpenXrRuntimes.Choices) runtime.Items.Add(OpenXrRuntimes.Label(choice));
+        runtime.SelectedIndex = Math.Max(0, Array.IndexOf(OpenXrRuntimes.Choices, settings.Runtime));
+        OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest;
+        runtime.SelectedIndexChanged += (_, _) => ShowRuntime();
+        runtimeBrowse.Click += (_, _) => BrowseRuntime();
+        ShowRuntime();
+        folder.TextChanged += (_, _) => Check();
+        Check();
+        ShowSeats();
+    }
+
+    private static TableLayoutPanel Table()
+    {
+        var table = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0) };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        return table;
+    }
+
+    private void Row(TableLayoutPanel table, string label, Control control, string tip)
+    {
+        var name = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(0, 6, 8, 0) };
+        // Label in the first (wide) column would push the control away: two columns of their own.
+        if (table.ColumnStyles[0].SizeType == SizeType.Percent)
+        {
+            table.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
+            table.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
+        }
+        table.Controls.Add(name);
+        if (control is not ValueSlider) control.Anchor = AnchorStyles.Left;
+        table.Controls.Add(control);
+        Tip(name, tip);
+        Tip(control, tip);
+    }
+
+    private void Span(TableLayoutPanel table, Control control, string? tip = null)
+    {
+        table.Controls.Add(control);
+        table.SetColumnSpan(control, 2);
+        if (tip is not null) Tip(control, tip);
+    }
+
+    private void Tip(Control control, string text)
+    {
+        if (control is ValueSlider slider) slider.SetToolTip(tips, text);
+        else tips.SetToolTip(control, text);
+    }
+
+    private static void FitWidth(Panel scroll, Control stack)
+    {
+        var width = scroll.ClientSize.Width;
+        stack.MinimumSize = stack.MaximumSize = new Size(Math.Max(300, width), 0);
+        var text = Math.Max(200, width - 60);
+        foreach (var label in Descendants(stack).OfType<Label>().Where(label => label.Parent is not ValueSlider)) label.MaximumSize = new Size(text, 0);
+        foreach (var box in Descendants(stack).OfType<CheckBox>()) box.MaximumSize = new Size(text, 0);
+    }
+
+    private static IEnumerable<Control> Descendants(Control parent)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            yield return child;
+            foreach (var grandchild in Descendants(child)) yield return grandchild;
+        }
+    }
+
+    private void ShowValues()
+    {
+        eyePercent.Value = settings.EyePercent;
+        fovPercent.Value = Math.Clamp(settings.FovPercent, 70, 100);
+        msaa.SelectedIndex = settings.Msaa switch { < 0 => 0, 0 or 1 => 1, 2 => 2, _ => 3 };
+        eyeSize.Text = EyeSizeNote();
+        ShowPlacement();
+        stereoOutside.Checked = settings.StereoOutside;
+        fpsDisplay.Checked = settings.FpsDisplay;
+        levelHorizon.Checked = settings.LevelHorizon;
+        mirror.SelectedIndex = Math.Clamp(settings.Mirror, 0, 2);
+        cockpitStart.Checked = settings.CockpitStart;
+        startView.SelectedIndex = settings.StartView == "head-cam" ? 1 : 0;
+        largeAddressAware.Checked = settings.LargeAddressAware;
+        steadyCockpit.Checked = settings.SteadyCockpit;
+        diagnostics.Checked = settings.Diagnostics;
+        recenterKey.Value = new Shortcut(settings.RecenterKey, settings.RecenterMods);
+        panelKey.Value = new Shortcut(settings.PanelKey, 0);
+        vrKey.Value = new Shortcut(settings.VrKey, settings.VrMods);
+        fpsKey.Value = new Shortcut(settings.FpsKey, settings.FpsMods);
+        recenterDevice = !string.IsNullOrEmpty(settings.RecenterDevice) && settings.RecenterButton is >= 1 and <= 32
+            ? new DeviceButton(settings.RecenterDevice, settings.RecenterButton) : null;
+        ShowButton();
+    }
+
+    // What the last VR session's renderer logged: the headset's recommended eye size and the size drawn.
+    private static string EyeSizeNote()
+    {
+        try
+        {
+            var root = GameSession.LogDirectory;
+            if (!Directory.Exists(root)) return "";
+            foreach (var folder in new DirectoryInfo(root).GetDirectories("*-vr").OrderByDescending(d => d.Name).Take(5))
+            {
+                var log = Path.Combine(folder.FullName, "proxy.log");
+                if (!File.Exists(log)) continue;
+                string? recommended = null, used = null;
+                foreach (var line in File.ReadLines(log).Take(400))
+                {
+                    var r = System.Text.RegularExpressions.Regex.Match(line, @"XR recommended eye size (\d+x\d+)");
+                    if (r.Success) recommended = r.Groups[1].Value;
+                    var u = System.Text.RegularExpressions.Regex.Match(line, @"XR eye size (\d+x\d+)");
+                    if (u.Success) used = u.Groups[1].Value;
+                }
+                if (recommended is null) continue;
+                return $"Last VR session: the headset recommended {recommended} per eye; DiRT drew {used ?? recommended}.";
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return "";
+    }
+
+    private void ShowButton()
+    {
+        recenterButtonLabel.Text = recenterDevice?.ToString() ?? "(none)";
+        recenterButtonClear.Enabled = recenterDevice is not null;
+        ShowKeyHelp();
+    }
+
+    private void ShowKeyHelp()
+    {
+        keyHelp.Text = $"In the game: {panelKey.Value} opens the VR settings panel (seat, race HUD, menu screen; arrows change, Enter saves, " +
+                       $"Esc cancels; what it saves shows up here next time). {recenterKey.Value} recentres" +
+                       (recenterDevice is null ? "" : $" (and {recenterDevice})") + $", {fpsKey.Value} shows the frame rate, {vrKey.Value} switches " +
+                       "the race between 3D and the flat screen. Ctrl + numpad 8/2, 4/6, 9/3 move the seat, and Ctrl + numpad 5 puts it back. " +
+                       "Seats are kept per car.";
+    }
+
+    private async Task CaptureButton()
+    {
+        recenterButtonSet.Enabled = false;
+        recenterButtonLabel.Text = "Press the button on your controller or wheel (10 s)…";
+        try
+        {
+            var found = await Joysticks.Capture(TimeSpan.FromSeconds(10), CancellationToken.None);
+            if (found is not null) recenterDevice = found;
+            else status.Text = "No button was pressed (or no controller or wheel is connected).";
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { status.Text = error.Message; }
+        finally
+        {
+            recenterButtonSet.Enabled = true;
+            ShowButton();
+        }
+    }
+
+    private void Collect()
+    {
+        settings.GameFolder = folder.Text.Trim();
+        settings.EyePercent = eyePercent.Value;
+        settings.FovPercent = fovPercent.Value;
+        settings.Msaa = msaa.SelectedIndex switch { 0 => -1, 1 => 0, 2 => 2, _ => 4 };
+        settings.ScreenDistanceCm = screenDistance.Value;
+        settings.ScreenWidthCm = screenWidth.Value;
+        settings.ScreenHeightCm = screenHeight.Value;
+        settings.ScreenCurvePercent = screenCurve.Value;
+        settings.ScreenFollow = screenFollow.Checked;
+        settings.HudDistanceCm = hudDistance.Value;
+        settings.HudWidthCm = hudWidth.Value;
+        settings.HudHeightCm = hudHeight.Value;
+        settings.StereoOutside = stereoOutside.Checked;
+        settings.FpsDisplay = fpsDisplay.Checked;
+        settings.LevelHorizon = levelHorizon.Checked;
+        settings.Mirror = Math.Max(0, mirror.SelectedIndex);
+        settings.CockpitStart = cockpitStart.Checked;
+        settings.StartView = startView.SelectedIndex == 1 ? "head-cam" : "dashboard";
+        settings.LargeAddressAware = largeAddressAware.Checked;
+        settings.SteadyCockpit = steadyCockpit.Checked;
+        settings.Diagnostics = diagnostics.Checked;
+        (settings.RecenterKey, settings.RecenterMods) = (recenterKey.Value.Key, recenterKey.Value.Mods);
+        settings.PanelKey = panelKey.Value.Key;
+        (settings.VrKey, settings.VrMods) = (vrKey.Value.Key, vrKey.Value.Mods);
+        (settings.FpsKey, settings.FpsMods) = (fpsKey.Value.Key, fpsKey.Value.Mods);
+        settings.RecenterDevice = recenterDevice?.Device;
+        settings.RecenterButton = recenterDevice?.Button ?? 0;
+        settings.Runtime = SelectedRuntime;
+    }
+
+    private void SaveQuietly()
+    {
+        try { settings.Save(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    private void RestoreDefaults()
+    {
+        settings.RestoreDefaults();
+        ShowValues();
+        SaveQuietly();
+        status.Text = "The VR settings are back to their defaults.";
+    }
+
+    private void OpenLogs()
+    {
+        var root = GameSession.LogDirectory;
+        var newest = Directory.Exists(root) ? new DirectoryInfo(root).GetDirectories().OrderByDescending(d => d.LastWriteTimeUtc).FirstOrDefault() : null;
+        var target = newest?.FullName ?? (Directory.Exists(root) ? root : null);
+        if (target is null)
+        {
+            status.Text = "No logs yet: they are written when the game runs.";
+            return;
+        }
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = false });
+    }
+
+    private void ShowSeats()
+    {
+        seats.Items.Clear();
+        try
+        {
+            foreach (var seat in SeatPositions.Load().OrderBy(seat => seat.Car == SeatPosition.AllCars ? "" : seat.Car)) seats.Items.Add(seat);
+        }
+        catch (IOException error)
+        {
+            status.Text = "Could not read the seat positions: " + error.Message;
+        }
+        if (seats.Items.Count == 0) seats.Items.Add("(none saved: the game's camera position)");
+        seats.Enabled = seatResetAll.Enabled = seats.Items[0] is SeatPosition;
+        seatReset.Enabled = false;
+    }
+
+    private void ResetSeats(List<string> cars)
+    {
+        if (cars.Count == 0) return;
+        try
+        {
+            SeatPositions.Reset(cars);
+            status.Text = cars.Count == 1 ? "Seat reset." : $"{cars.Count} seats reset.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "Could not reset the seats: " + error.Message;
+        }
+        ShowSeats();
+    }
+
+    private void ShowRuntime()
+    {
+        runtimeBrowse.Visible = SelectedRuntime == OpenXrRuntimes.Other;
+        runtimeSummary.Text = OpenXrRuntimes.Describe(SelectedRuntime);
+    }
+
+    private void BrowseRuntime()
+    {
+        using var dialog = new OpenFileDialog { Title = "Choose the OpenXR runtime's 32-bit manifest (.json)", Filter = "OpenXR runtime manifest (*.json)|*.json" };
+        if (OpenXrRuntimes.OtherManifest is { } current && File.Exists(current)) dialog.InitialDirectory = Path.GetDirectoryName(current);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest = dialog.FileName;
+        ShowRuntime();
+    }
+
+    private string SelectedRuntime => OpenXrRuntimes.Choices[Math.Max(0, runtime.SelectedIndex)];
+
+    private void Browse()
+    {
+        using var dialog = new FolderBrowserDialog { Description = "Choose the DiRT folder (the one with DiRT.exe)", UseDescriptionForTitle = true };
+        if (Directory.Exists(folder.Text)) dialog.InitialDirectory = folder.Text;
+        if (dialog.ShowDialog(this) == DialogResult.OK) folder.Text = dialog.SelectedPath;
+    }
+
+    private bool known;
+
+    private void Check()
+    {
+        known = false;
+        var game = folder.Text.Trim();
+        if (!GameInstall.LooksLikeGame(game))
+        {
+            build.Text = "DiRT.exe is not in this folder.";
+        }
+        else
+        {
+            try
+            {
+                var name = GameInstall.KnownBuild(game, out _);
+                known = name is not null;
+                build.Text = known ? $"DiRT {name}: supported." : "This DiRT.exe is not a build DiRT 1 VR knows. It needs version 1.2.0.0 (patch 1.21). Launch works without VR.";
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                build.Text = "Cannot read DiRT.exe: " + error.Message;
+            }
+        }
+        var game0 = GameInstall.LooksLikeGame(game);
+        launchVr.Enabled = known;
+        launchFlat.Enabled = game0;
+        restore.Enabled = game0 && GameSession.Pending(game);
+        if (restore.Enabled) status.Text = "An earlier session did not finish. Click Restore original files, or launch again (it restores first).";
+    }
+
+    private async Task Launch(bool vr)
+    {
+        Collect();
+        settings.Save();
+        launchVr.Enabled = launchFlat.Enabled = restore.Enabled = false;
+        var progress = new Progress<string>(text => status.Text = text);
+        try
+        {
+            var request = new SessionRequest(settings.GameFolder ?? "", vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
+                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, settings.RendererEnvironment(), settings.Runtime);
+            var result = await GameSession.RunAsync(request, progress);
+            status.Text = result.VrProblem is { } problem ? problem + " The original files are back." : "Finished. The original files are back.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            status.Text = error.Message;
+        }
+        finally
+        {
+            // What the in-game settings panel saved during the session.
+            if (settings.MergePanel())
+            {
+                settings.Save();
+                ShowPlacement();
+            }
+            ShowSeats();
+            Check();
+        }
+    }
+
+    private void ShowPlacement()
+    {
+        screenDistance.Value = settings.ScreenDistanceCm;
+        screenWidth.Value = settings.ScreenWidthCm;
+        screenHeight.Value = settings.ScreenHeightCm;
+        screenCurve.Value = settings.ScreenCurvePercent;
+        screenFollow.Checked = settings.ScreenFollow;
+        hudDistance.Value = settings.HudDistanceCm;
+        hudWidth.Value = settings.HudWidthCm;
+        hudHeight.Value = settings.HudHeightCm;
+    }
+
+    private void Restore()
+    {
+        try
+        {
+            var game = folder.Text.Trim();
+            status.Text = GameSession.Recover(game, out var kept)
+                ? kept.Count == 0 ? "Restored the original files." : string.Join(" ", kept)
+                : "Nothing to restore.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            status.Text = error.Message;
+        }
+        Check();
+    }
+}
