@@ -8,7 +8,9 @@
 // resumes it on WM_EXITSIZEMOVE through Window::SetPaused (0x8D7AF0, thiscall(bool), ret 4: the
 // flag at +0x221). While it is set, the render thread sits in a GetMessage loop (0x8D7980), so no
 // frame reaches the headset; in xr-sim runs the game stopped presenting a few seconds after start
-// and never resumed. In VR a pause request is logged and refused.
+// and never resumed. In VR a pause request is logged and refused. On the monitor it is refused
+// while the direct start walks the menus (its keys would wait for a paused game).
+namespace dirt1vr::direct_start { bool Walking() noexcept; bool Requested() noexcept; }
 namespace dirt1vr::window_pause {
 namespace {
 
@@ -20,10 +22,10 @@ SetPausedFn realSetPaused{};
 unsigned refused = 0;
 
 void __fastcall HookSetPaused(void* window, void*, uint32_t paused) {
-    if(paused & 0xFF) {
+    if((paused & 0xFF) && (GetConfig().vr || direct_start::Walking())) {
         if(++refused <= 5)
-            Log("window: the game asked to pause (window move/size, from %08x); VR keeps it running",
-                unsigned(uintptr_t(_ReturnAddress())));
+            Log("window: the game asked to pause (window move/size, from %08x); %s keeps it running",
+                unsigned(uintptr_t(_ReturnAddress())), GetConfig().vr ? "VR" : "the direct start");
         paused = 0;
     }
     realSetPaused(window, nullptr, paused);
@@ -33,7 +35,7 @@ void __fastcall HookSetPaused(void* window, void*, uint32_t paused) {
 
 void Install() noexcept {
     const build::Site* site = ForBuild(kSetPaused);
-    if(!GetConfig().vr || !site) return;
+    if((!GetConfig().vr && !direct_start::Requested()) || !site) return;
     MH_STATUS status = build::Matches(*site) ? MH_CreateHook(reinterpret_cast<void*>(site->at), reinterpret_cast<void*>(&HookSetPaused),
                                                              reinterpret_cast<void**>(&realSetPaused))
                                              : MH_ERROR_UNSUPPORTED_FUNCTION;

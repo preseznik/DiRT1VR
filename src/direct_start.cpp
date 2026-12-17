@@ -58,6 +58,7 @@ BYTE* flags[kFlagCount]{};
 std::atomic<uintptr_t> widgets[kListCount]{};
 std::atomic<unsigned> lapsSets{0}; // sr_laps set calls: Rally World's pane opening sets it
 
+std::atomic<bool> walking{false}; // the menus are being walked: DiRT keeps running without the focus
 std::string target[kListCount - 1]; // names; laps as a number
 int targetLaps = 3;
 std::wstring scanFile;
@@ -191,11 +192,14 @@ bool SetPosition(List list, int want) {
         if(now < 0) return false;
         const bool right = want > now;
         Press(right ? kRight : kLeft, right ? "Right" : "Left");
+        Log("direct start: %s was %d, for %d", kDatumNames[list], now, want);
         for(int i = 0; i < 14 && Value(datums[list]) == now; ++i) Sleep(80);
         Sleep(250); // the lists after it are rebuilt
         if(Value(datums[list]) == now) {
             if(++recoveries > 5) return false;
-            Log("direct start: %s did not move: undoing and Down again", kDatumNames[list]);
+            Log("direct start: %s did not move (at %d, for %d; %zu items; others %d %d %d %d %d %d): undoing and Down again", kDatumNames[list],
+                now, want, Items(list).size(), Value(datums[kDiscipline]), Value(datums[kCountry]), Value(datums[kTrack]), Value(datums[kCarClass]),
+                Value(datums[kCar]), Value(datums[kLaps]));
             Sleep(1200);
             Press(right ? kLeft : kRight, right ? "Left (undo)" : "Right (undo)");
             Sleep(1500);
@@ -264,13 +268,68 @@ bool ToRallyWorld() {
     return true;
 }
 
+// DiRT pauses its frontend while another window has the focus (it asks GetForegroundWindow and
+// GetActiveWindow), so a player who clicks back to the launcher would stop the walk at the title
+// screen. While walking, both answer with DiRT's own window.
+using WindowFn = HWND(WINAPI*)();
+WindowFn realForeground{}, realActive{};
+BOOL CALLBACK FindOwnWindow(HWND window, LPARAM result) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    if(process != GetCurrentProcessId() || !IsWindowVisible(window) || GetWindow(window, GW_OWNER)) return TRUE;
+    *reinterpret_cast<HWND*>(result) = window;
+    return FALSE;
+}
+HWND OwnWindow() {
+    HWND own{};
+    EnumWindows(&FindOwnWindow, reinterpret_cast<LPARAM>(&own));
+    return own;
+}
+HWND WINAPI HookForeground() {
+    if(walking) if(HWND own = OwnWindow()) return own;
+    return realForeground();
+}
+HWND WINAPI HookActive() {
+    if(walking) if(HWND own = OwnWindow()) return own;
+    return realActive();
+}
+void HookFocus() {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    MH_STATUS status[2]{MH_ERROR_FUNCTION_NOT_FOUND, MH_ERROR_FUNCTION_NOT_FOUND};
+    const char* names[2] = {"GetForegroundWindow", "GetActiveWindow"};
+    void* hooks[2] = {reinterpret_cast<void*>(&HookForeground), reinterpret_cast<void*>(&HookActive)};
+    void** reals[2] = {reinterpret_cast<void**>(&realForeground), reinterpret_cast<void**>(&realActive)};
+    for(int i = 0; i < 2; ++i) {
+        void* function = user32 ? reinterpret_cast<void*>(GetProcAddress(user32, names[i])) : nullptr;
+        if(!function) continue;
+        status[i] = MH_CreateHook(function, hooks[i], reals[i]);
+        if(status[i] == MH_OK) status[i] = MH_EnableHook(function);
+    }
+    Log("direct start: focus hooks GetForegroundWindow %s, GetActiveWindow %s", MH_StatusToString(status[0]), MH_StatusToString(status[1]));
+}
+
+// A scan that cannot finish says why in <file>.error (the launcher shows it) and closes DiRT.
+void ScanFailed(const char* why) {
+    const std::wstring path = scanFile + L".error";
+    FILE* file{};
+    if(!_wfopen_s(&file, path.c_str(), L"wb") && file) {
+        fputs(why, file);
+        fclose(file);
+    }
+    Log("direct start: scan stopped (%s): closing DiRT", why);
+    LogFlush();
+    TerminateProcess(GetCurrentProcess(), 1);
+}
+
 void Fail(const char* why) {
+    walking = false;
+    if(!scanFile.empty()) ScanFailed(why);
     Log("direct start: stopped (%s); the menus are the player's now", why);
     LogFlush();
 }
 
 DWORD WINAPI Start(void*) {
-    if(!ToRallyWorld()) return 0;
+    if(!ToRallyWorld()) { Fail("the menus did not reach Rally World"); return 0; }
     for(int list = kDiscipline; list <= kCar; ++list) {
         FocusRow(list);
         Sleep(300);
@@ -293,6 +352,7 @@ DWORD WINAPI Start(void*) {
         Fail("the race did not load");
         return 0;
     }
+    walking = false;
     Log("direct start: the race is loading");
     // Rallycross and other heat events stop on a service area first ("Press Enter to start
     // the race"); loading_race is already set there. In VR the player's car shows the race is on;
@@ -318,7 +378,7 @@ std::string Json(const std::string& s) {
 }
 
 DWORD WINAPI Scan(void*) {
-    if(!ToRallyWorld()) return 0;
+    if(!ToRallyWorld()) { Fail("DiRT's menus did not reach Rally World: the title screen or the main menu did not take the keys"); return 0; }
     std::string json = "{\n  \"disciplines\": [";
     FocusRow(kDiscipline);
     const std::vector<std::string> disciplines = Items(kDiscipline);
@@ -361,8 +421,9 @@ DWORD WINAPI Scan(void*) {
         MoveFileExW(temp.c_str(), scanFile.c_str(), MOVEFILE_REPLACE_EXISTING);
         Log("direct start: scan written (%zu disciplines): closing DiRT", disciplines.size());
     } else {
-        Log("direct start: scan could not be written");
+        ScanFailed("the lists could not be written");
     }
+    walking = false;
     LogFlush();
     TerminateProcess(GetCurrentProcess(), 0);
     return 0;
@@ -388,6 +449,8 @@ bool ParseTarget(const wchar_t* text) {
 }
 
 } // namespace
+
+bool Walking() noexcept { return walking; }
 
 // Before input::Install: whether a direct start or scan is asked for (it needs the keyboard hook).
 bool Requested() noexcept {
@@ -420,6 +483,8 @@ void Install() noexcept {
         return;
     }
     input::SetMenuFilters(&MenuState, &MenuData);
+    walking = true;
+    HookFocus();
     if(HANDLE thread = CreateThread(nullptr, 0, scan ? &Scan : &Start, nullptr, 0, nullptr)) CloseHandle(thread);
     Log(scan ? "direct start: scanning Rally World's lists" : "direct start: on");
 }
