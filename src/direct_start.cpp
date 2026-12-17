@@ -1,6 +1,7 @@
 #include "common.h"
 #include "game_build.h"
 #include "input_filter.h"
+#include "stereo.h"
 #include <MinHook.h>
 #include <algorithm>
 #include <atomic>
@@ -288,8 +289,21 @@ DWORD WINAPI Start(void*) {
         Press(kEnter, "Enter");
         WaitFor([] { return On(kLoadingRace); }, 4000);
     }
-    if(On(kLoadingRace)) Log("direct start: the race is loading");
-    else Fail("the race did not load");
+    if(!On(kLoadingRace)) {
+        Fail("the race did not load");
+        return 0;
+    }
+    Log("direct start: the race is loading");
+    // Rallycross and other heat events stop on a service area first ("Press Enter to start
+    // the race"); loading_race is already set there. In VR the player's car shows the race is on;
+    // until it does, Enter (Race) again after each wait.
+    if(GetConfig().vr) {
+        for(int i = 0; i < 4; ++i) {
+            if(WaitFor([] { char id[16]; stereo::PlayerCar(id); return id[0] != 0; }, 30000)) break;
+            Log("direct start: no car yet (a service area?): Enter");
+            Press(kEnter, "Enter (Race)");
+        }
+    }
     LogFlush();
     return 0;
 }

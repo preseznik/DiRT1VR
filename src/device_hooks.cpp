@@ -282,6 +282,18 @@ const ModeList* Modes(IDirect3D9* d3d, UINT adapter, D3DFORMAT format) {
             list.modes[slot] = mode;
         }
     }
+    // Some desktops list no modes at all (a Remote Desktop session, a display that is off): the
+    // game then crashes at startup on its empty list (0xA18FA0). The desktop's current mode is
+    // offered then.
+    if(all == 0) {
+        D3DDISPLAYMODE current{};
+        if(SUCCEEDED(d3d->GetAdapterDisplayMode(adapter, &current)) && current.Width && current.Height) {
+            current.Format = format;
+            if(!current.RefreshRate) current.RefreshRate = 60;
+            list.modes[list.count++] = current;
+            Log("display modes: none listed; offering the desktop's %ux%u", current.Width, current.Height);
+        }
+    }
     // In stereo the game can render at the headset's eye size: offered as one more size.
     UINT eyeWidth = 0, eyeHeight = 0;
     const Config& config = GetConfig();
