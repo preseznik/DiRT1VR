@@ -13,6 +13,9 @@ internal static class SessionRequests
     public static SessionRequest From(LauncherSettings settings, string game, bool vr, string runtime, string? scan = null, string? driving = null)
     {
         var renderer = settings.RendererEnvironment();
+        // With no save DiRT asks for a new profile on its title screen, which only the player can
+        // answer: no direct start then.
+        if (!File.Exists(Path.Combine(GameProfiles.LiveFolder(game), SaveSummary.UnlockRecord))) renderer.Remove("DIRT1VR_DIRECT_START");
         if (scan is not null)
         {
             renderer.Remove("DIRT1VR_DIRECT_START");

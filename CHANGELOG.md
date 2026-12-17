@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.9
+
+- Direct start reads the events your save has unlocked straight from DiRT's save and game database:
+  no more starting DiRT to read them, and the lists follow the save (more after you win events).
+  The tick is available as soon as a game folder with a save is chosen. Reading them in DiRT stays
+  only as a fallback (Read the events in DiRT), and every failure there now says why in the launcher
+  (it used to leave DiRT waiting at its title screen when its window was not in front).
+- Game profiles (Drive page): keep several DiRT careers. New profile… makes a copy of DiRT's save,
+  the same save with every car, track and championship unlocked, or a new career. Use this profile
+  puts one into DiRT while it is closed; the save DiRT had goes back into its own profile, a backup
+  is made first and Undo puts it back. Delete moves a profile to the Recycle Bin. DiRT's own save
+  is only changed by Use and Undo.
+- Direct start lists show the game's own names (San Ysidro Mountains, Fiat 131 Abarth).
+- The VR settings' profiles section is now called Settings profiles.
+
 ## 0.1.8
 
 - The launcher is now a WPF window (the same five pages, footer and Simple view; sharper on high-DPI

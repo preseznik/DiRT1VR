@@ -12,6 +12,8 @@ internal interface ILauncherView
     string? PickFolder(string? folder);
     bool EditDrivingControls();
     void ShowAbout(int tab);
+    (string Name, ProfileStart Start)? AskNewGameProfile(string name, bool hasSave);
+    string? AskText(string question, string text);
 }
 
 // A list entry: an id, shown readable.
@@ -45,6 +47,7 @@ internal sealed class MainViewModel : ObservableObject
     private ILauncherView view = null!;
     private GameTelemetry? telemetryRead;
     private List<RallyDiscipline> rallyWorld = [];
+    private RallyWorldLists lists = new([], "", false);
     private bool busy, fillingDirectStart;
     private string status = "";
 
@@ -60,7 +63,7 @@ internal sealed class MainViewModel : ObservableObject
 
         LaunchVr = new AsyncCommand(() => Launch(vr: true), () => !busy && Check.Known);
         LaunchFlat = new AsyncCommand(() => Launch(vr: false), () => !busy && Check.LooksLikeGame);
-        Scan = new AsyncCommand(() => Launch(vr: false, scan: true), () => !busy && Check.LooksLikeGame);
+        Scan = new AsyncCommand(ReadEvents, () => !busy && Check.LooksLikeGame);
         Restore = new RelayCommand(() => { Status = LauncherState.Restore(GameFolder); Recheck(); }, () => !busy && Check.Pending);
         Defaults = new RelayCommand(RestoreDefaults, () => !busy);
         Browse = new RelayCommand(() => { if (view.PickFolder(GameFolder) is { } picked) GameFolder = picked; });
@@ -77,9 +80,20 @@ internal sealed class MainViewModel : ObservableObject
         DeleteProfile = new RelayCommand(() => Profile(DeleteProfileNow), () => ProfileExists);
         ImportProfile = new RelayCommand(() => Profile(ImportProfileNow));
         ExportProfile = new RelayCommand(() => Profile(ExportProfileNow), () => ProfileExists);
+        UseGameProfile = new RelayCommand(() => GameProfileAction(UseGameProfileNow), () => !busy && SelectedGameProfile is { } p && !p.Active);
+        NewGameProfile = new RelayCommand(() => GameProfileAction(NewGameProfileNow), () => !busy && Check.LooksLikeGame);
+        RenameGameProfile = new RelayCommand(() => GameProfileAction(RenameGameProfileNow), () => SelectedGameProfile is not null);
+        DeleteGameProfile = new RelayCommand(() => GameProfileAction(DeleteGameProfileNow), () => !busy && SelectedGameProfile is { } p && !p.Active);
+        UndoSaveChange = new RelayCommand(() => GameProfileAction(UndoSaveChangeNow), () => !busy && Check.LooksLikeGame && GameProfiles.LastChange is not null);
+        OpenGameProfiles = new RelayCommand(() => GameProfileAction(() =>
+        {
+            Directory.CreateDirectory(GameProfiles.Root);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(GameProfiles.Root) { UseShellExecute = true })?.Dispose();
+        }));
 
         ProfileNames = new(SettingsProfiles.Names());
         LoadDirectStart();
+        ShowGameProfiles(null);
         ShowSeats();
         Recheck();
     }
@@ -90,7 +104,7 @@ internal sealed class MainViewModel : ObservableObject
     public string Title => $"{LauncherState.Title} {DiRT1VR.Updates.CurrentVersion}";
     public string Kicker => LauncherState.Kicker;
     public string Status { get => status; set => Set(ref status, value); }
-    public bool Busy { get => busy; private set { if (Set(ref busy, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public bool Busy { get => busy; private set { if (Set(ref busy, value)) { CommandManager.InvalidateRequerySuggested(); Raise(nameof(CanTickDirectStart)); } } }
 
     // ---- Pages and view
 
@@ -125,7 +139,7 @@ internal sealed class MainViewModel : ObservableObject
     public string GameFolder
     {
         get => gameFolder;
-        set { if (Set(ref gameFolder, value ?? "")) { s.GameFolder = gameFolder.Trim(); Recheck(); } }
+        set { if (Set(ref gameFolder, value ?? "")) { s.GameFolder = gameFolder.Trim(); Recheck(); LoadDirectStart(); ShowGameProfiles(null); } }
     }
     public GameCheck Check { get; private set; } = new(false, false, "", false);
     public string BuildText => Check.BuildText;
@@ -135,7 +149,7 @@ internal sealed class MainViewModel : ObservableObject
     {
         Check = LauncherState.Check(GameFolder);
         if (Check.Pending) Status = GameCheck.PendingText;
-        Raise(nameof(Check), nameof(BuildText), nameof(RestorePending));
+        Raise(nameof(Check), nameof(BuildText), nameof(RestorePending), nameof(CanTickDirectStart), nameof(DirectStartNote), nameof(ScanOffered));
         ShowTelemetry();
         CommandManager.InvalidateRequerySuggested();
     }
@@ -290,12 +304,24 @@ internal sealed class MainViewModel : ObservableObject
     // ---- Direct start
 
     public bool DirectStartAvailable => rallyWorld.Count > 0;
+    public bool CanTickDirectStart => !busy && Check.LooksLikeGame && (DirectStartAvailable || !lists.FromSave);
+    public string DirectStartHelp => LauncherState.DirectStartHelp;
+    // The scan in DiRT is only the fallback, for when the save cannot be read directly.
+    public bool ScanOffered => Check.LooksLikeGame && !lists.FromSave;
+    public string ScanButton => LauncherState.ScanButton;
+    // Ticked with no lists (the save could not be read): the events are read in DiRT first, then it stays ticked.
     public bool DirectStart
     {
         get => s.DirectStart && DirectStartAvailable;
-        set { if (DirectStartAvailable) Set(s.DirectStart, value, v => s.DirectStart = v); }
+        set
+        {
+            if (!value || DirectStartAvailable) { Set(s.DirectStart, value, v => s.DirectStart = v); return; }
+            Raise(nameof(DirectStart));
+            if (Scan.CanExecute(null)) Scan.Execute(null);
+        }
     }
-    public string DirectStartNote => LauncherState.DirectStartNote(rallyWorld.Count);
+    private string? scanNote;
+    public string DirectStartNote => scanNote ?? lists.Note;
     public int Laps { get => Math.Clamp(s.DirectStartLaps, 1, 5); set => Set(s.DirectStartLaps, Math.Clamp(value, 1, 5), v => s.DirectStartLaps = v); }
     public int[] LapChoices { get; } = [1, 2, 3, 4, 5];
     public List<Choice> Disciplines { get; private set; } = [];
@@ -310,12 +336,17 @@ internal sealed class MainViewModel : ObservableObject
     public Choice? CarClass { get => carClass; set { if (Set(ref carClass, value)) FollowDirectStart(3, null); } }
     public Choice? Car { get => car; set { if (Set(ref car, value)) StoreDirectStart(); } }
 
-    private static List<Choice> Choices(IEnumerable<string> ids) => ids.Select(id => new Choice(id, RallyWorld.Pretty(id))).ToList();
+    private List<Choice> Choices(IEnumerable<string> ids)
+    {
+        var texts = GameText.For(GameFolder);
+        return ids.Select(id => new Choice(id, RallyWorld.Name(id, texts))).ToList();
+    }
     private static Choice? Pick(List<Choice> list, string? id) => list.FirstOrDefault(c => c.Id == id) ?? list.FirstOrDefault();
 
     private void LoadDirectStart()
     {
-        rallyWorld = RallyWorld.Load();
+        lists = RallyWorld.Read(GameFolder);
+        rallyWorld = lists.Disciplines;
         var saved = s.DirectStartEvent.Split('|');
         var picks = saved.Length == 5 ? saved : null;
         fillingDirectStart = true;
@@ -323,7 +354,8 @@ internal sealed class MainViewModel : ObservableObject
         discipline = Pick(Disciplines, picks?[0]);
         fillingDirectStart = false;
         FollowDirectStart(0, picks);
-        Raise(nameof(Disciplines), nameof(Discipline), nameof(DirectStartAvailable), nameof(DirectStart), nameof(DirectStartNote), nameof(Laps));
+        Raise(nameof(Disciplines), nameof(Discipline), nameof(DirectStartAvailable), nameof(DirectStart), nameof(DirectStartNote), nameof(Laps),
+            nameof(CanTickDirectStart), nameof(ScanOffered));
     }
 
     // The lists after the one that changed follow it (keeping the saved picks when they are there).
@@ -359,6 +391,88 @@ internal sealed class MainViewModel : ObservableObject
         if (fillingDirectStart) return;
         var picks = new[] { discipline, country, track, carClass, car }.Select(c => c?.Id ?? "").ToArray();
         if (picks.All(p => p.Length > 0)) s.DirectStartEvent = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
+    }
+
+    // ---- Game profiles (DiRT's careers)
+
+    public ObservableCollection<GameProfileItem> GameProfileList { get; } = [];
+    private GameProfileItem? selectedGameProfile;
+    public GameProfileItem? SelectedGameProfile { get => selectedGameProfile; set { if (Set(ref selectedGameProfile, value)) CommandManager.InvalidateRequerySuggested(); } }
+    public string LiveSaveLine { get; private set; } = "";
+    public string GameProfilesHelp => LauncherState.GameProfilesHelp;
+    public string UndoNote => GameProfiles.LastChange is { } last ? $"Undo puts back DiRT's save from before: {last.What} ({last.When:g})." : "";
+    public bool HasGameProfiles => GameProfileList.Count > 0;
+    public ICommand UseGameProfile { get; }
+    public ICommand NewGameProfile { get; }
+    public ICommand RenameGameProfile { get; }
+    public ICommand DeleteGameProfile { get; }
+    public ICommand UndoSaveChange { get; }
+    public ICommand OpenGameProfiles { get; }
+
+    private void ShowGameProfiles(string? select)
+    {
+        var active = GameProfiles.ActiveId;
+        select ??= selectedGameProfile?.Profile.Id;
+        GameProfileList.Clear();
+        foreach (var profile in GameProfiles.List()) GameProfileList.Add(new(profile, profile.Id == active));
+        SelectedGameProfile = GameProfileList.FirstOrDefault(p => p.Profile.Id == select) ?? GameProfileList.FirstOrDefault(p => p.Active) ?? GameProfileList.FirstOrDefault();
+        LiveSaveLine = LauncherState.LiveSaveLine(GameFolder);
+        Raise(nameof(LiveSaveLine), nameof(UndoNote), nameof(HasGameProfiles));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    // Every profile action: its outcome in the status line, the lists (and Direct start's events) shown again.
+    private void GameProfileAction(Func<string?> action)
+    {
+        try { if (action() is { } done) Status = done; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException)
+        {
+            Status = error.Message;
+        }
+        ShowGameProfiles(null);
+        LoadDirectStart();
+    }
+    private void GameProfileAction(Action action) => GameProfileAction(() => { action(); return null; });
+
+    private string? UseGameProfileNow()
+    {
+        if (SelectedGameProfile is not { } item) return null;
+        if (!view.Confirm($"Put \"{item.Profile.Name}\" into DiRT?\n\nThe save DiRT has now goes back into its own profile (or is kept as a new one), and a backup is made first: Undo puts it back."))
+            return null;
+        return GameProfiles.Use(GameFolder, item.Profile);
+    }
+
+    private string? NewGameProfileNow()
+    {
+        var live = GameProfiles.Live(GameFolder, out _);
+        if (view.AskNewGameProfile(live is null ? "New career" : $"{(live.Player.Length > 0 ? live.Player : "My save")} - everything unlocked", live is not null) is not { } answer)
+            return null;
+        var made = GameProfiles.Create(GameFolder, answer.Name, answer.Start);
+        ShowGameProfiles(made.Id);
+        return $"Made \"{made.Name}\". Use puts it into DiRT.";
+    }
+
+    private string? RenameGameProfileNow()
+    {
+        if (SelectedGameProfile is not { } item || view.AskText("New name for this profile:", item.Profile.Name) is not { } name) return null;
+        GameProfiles.Rename(item.Profile, name);
+        return $"Renamed to \"{name.Trim()}\".";
+    }
+
+    private string? DeleteGameProfileNow()
+    {
+        if (SelectedGameProfile is not { } item) return null;
+        if (!view.Confirm($"Move \"{item.Profile.Name}\" to the Recycle Bin?\n\nDiRT's own save is not touched. The Recycle Bin can restore it."))
+            return null;
+        GameProfiles.Delete(item.Profile);
+        return $"\"{item.Profile.Name}\" is in the Recycle Bin.";
+    }
+
+    private string? UndoSaveChangeNow()
+    {
+        if (GameProfiles.LastChange is not { } last) return null;
+        if (!view.Confirm($"Undo \"{last.What}\" ({last.When:g})?\n\nDiRT gets back the save it had before; the save it has now is backed up first.")) return null;
+        return GameProfiles.Undo(GameFolder);
     }
 
     // ---- Profiles
@@ -469,16 +583,44 @@ internal sealed class MainViewModel : ObservableObject
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
+    // Reads the events the save has unlocked (DiRT walks its menus and closes), once more if a key
+    // was missed; then Direct start is ticked when it worked. Every outcome says so in the section.
+    private async Task ReadEvents()
+    {
+        string? error = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            LauncherState.RemoveScanError();
+            scanNote = attempt == 0 ? LauncherState.ScanStarted : LauncherState.ScanRetry;
+            Status = scanNote;
+            Raise(nameof(DirectStartNote));
+            launchError = null;
+            await Launch(vr: false, scan: true);
+            error = LauncherState.ScanError();
+            if (error is null && launchError is null && RallyWorld.Load().Count > 0) break;
+            if (error is null) { error = launchError ?? "DiRT closed before they were read"; break; } // only a missed key is worth another go
+        }
+        scanNote = null;
+        LoadDirectStart();
+        if (error is null && rallyWorld.Count > 0) s.DirectStart = true;
+        Status = LauncherState.ScanFinished(rallyWorld.Count, error);
+        if (error is not null) scanNote = Status;
+        Raise(nameof(DirectStart), nameof(DirectStartNote));
+        Save();
+    }
+
+    private string? launchError; // why the last launch did not start, or null
+
     private async Task Launch(bool vr, bool scan = false)
     {
         s.GameFolder = GameFolder.Trim();
         StoreDirectStart();
         try { s.Save(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Status = error.Message; return; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Status = launchError = error.Message; return; }
         var port = int.TryParse(TelemetryPort, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var p) ? p : 0;
         if (LauncherState.ApplyTelemetry(GameFolder, ref telemetryRead, TelemetryOn, TelemetryIp, port, TelemetryDetail) is { } telemetryProblem)
         {
-            Status = telemetryProblem;
+            Status = launchError = telemetryProblem;
             return;
         }
         Busy = true;
@@ -486,19 +628,12 @@ internal sealed class MainViewModel : ObservableObject
         try
         {
             var request = SessionRequests.From(s, s.GameFolder, vr, s.Runtime, scan ? RallyWorld.PathName : null);
-            if (scan) Status = LauncherState.ScanStarted;
             var result = await GameSession.RunAsync(request, progress);
-            if (scan)
-            {
-                LoadDirectStart();
-                Status = LauncherState.ScanFinished(rallyWorld.Count);
-                return;
-            }
-            Status = SessionRequests.Outcome(result);
+            if (!scan) Status = SessionRequests.Outcome(result);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            Status = error.Message;
+            Status = launchError = error.Message;
         }
         finally
         {
@@ -511,6 +646,14 @@ internal sealed class MainViewModel : ObservableObject
             }
             ShowSeats();
             Recheck();
+            // The race may have unlocked more, or DiRT made its first save.
+            if (!scan) { LoadDirectStart(); ShowGameProfiles(null); }
         }
     }
+}
+
+// A game profile in the list.
+internal sealed record GameProfileItem(GameProfile Profile, bool Active)
+{
+    public override string ToString() => LauncherState.ProfileLine(Profile, Active);
 }

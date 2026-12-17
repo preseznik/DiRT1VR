@@ -76,7 +76,7 @@ The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has
 **Restore defaults** puts the VR settings back. **Simple view** (next to Launch) shows only the
 game folder, VR runtime, VR resolution and HUD distance.
 
-The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Direct start), **VR** (VR runtime,
+The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Game profiles, Direct start), **VR** (VR runtime,
 VR view), **HUD & screens** (Race HUD, Menu screen, Seat positions), **Controls** (Controls,
 Telemetry) and **Setup** (Profiles, Logs, Updates, Launcher). Launch VR and Launch are always at the bottom.
 **Setup → Launcher → Look** chooses the window from the next start: Modern (WPF, the default) or
@@ -93,7 +93,8 @@ for one start. Screenshots of every page are in [docs/launcher/wpf](docs/launche
 | Seat positions | The seat per car (reset one or all) |
 | Controls | Driving controls (Set up…: bind wheel, pedals, shifter, Xbox controller or keys to steering, pedals, handbrake, gears, camera and pause, one by one or with the wizard; written into DiRT's `ActionMap` for the session over the game's own map for that device, and put back afterwards), controller rumble strength (100-400 % of the game's own), recentre, settings panel, 3D / flat, frame rate and 3D screenshot keys, recentre button |
 | Telemetry | DiRT's own UDP telemetry for motion rigs and dashboards (SimHub): on/off, address, port, detail (extradata; 3 is the full 148-byte packet). Written into the game's `hardware_settings_config.xml` (`<motion>`) at launch, kept there |
-| Direct start | Straight from the title screen into a Rally World single race: discipline, country, track, car class, car, laps, picked from your save's own lists (**Read my Rally World lists** starts DiRT on the monitor for about a minute to read them into `%LOCALAPPDATA%\DiRT1VR\rallyworld.json`). The mod presses the menu keys for you; keep your hands off the keyboard until the race loads |
+| Game profiles | Several DiRT careers side by side, read straight from the save files (player, completion, unlocks). **New profile…** makes a copy of DiRT's save, the same save with every car, track and championship unlocked, or a new career; **Use this profile** puts one into DiRT (DiRT closed), the save DiRT had goes back into its own profile, and a backup comes first, so **Undo** puts it back. Delete goes to the Recycle Bin. Kept in `%LOCALAPPDATA%\DiRT1VR\game-profiles` |
+| Direct start | Straight from the title screen into a Rally World single race: discipline, country, track, car class, car, laps, picked from the events your save has unlocked. The launcher reads them from the save and the game's database (no game start); reading them in DiRT itself is only a fallback when the save cannot be read. The mod presses the menu keys for you; keep your hands off the keyboard until the race loads. Needs a save: a new career first makes its profile on DiRT's title screen |
 | Profiles | Named sets of the VR settings (Save, Load, Delete; Import/Export as .json), e.g. one per headset; not the game folder, runtime or OpenXR add-ons |
 | Logs | Diagnostic logging, Open logs |
 | Updates | Check at startup, experimental releases, Check now, Download and install |
@@ -204,6 +205,9 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
    view's steering wheel in both eyes (per-eye shadow mask), helmet view default again.
 11. 0.1.8 (done): WPF launcher (Modern) as the default, the WinForms one kept as Classic
    (Setup → Launcher → Look, `--classic` / `--modern`); shared launcher core; smaller single file.
+12. 0.1.9 (done): DiRT 1's save read directly (AES container, unlock table) and its game database
+   (`database\cmr6game.bin`), so Direct start lists the save's own events without starting the game;
+   game profiles (copy, everything unlocked, new career; use, undo, delete).
 
 Fixed (helmet view, steering wheel rim black in the left eye): the sun's shadows are drawn as a
 screen-space mask that rebuilds each pixel's position with a centred field of view (`screenProj`);

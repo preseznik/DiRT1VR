@@ -47,11 +47,11 @@ internal sealed class MainForm : Form
     // The pages (tabs) and the sections on each; the simple view is the last, without a tab.
     private static readonly (string Title, string[] Sections)[] Pages =
     [
-        ("Drive", ["Game", "Direct start"]),
+        ("Drive", ["Game", "Game profiles", "Direct start"]),
         ("VR", ["VR runtime", "VR view"]),
         ("HUD & screens", ["Race HUD", "Menu screen", "Seat positions"]),
         ("Controls", ["Controls", "Telemetry"]),
-        ("Setup", ["Profiles", "Logs", "Updates", "Launcher"]),
+        ("Setup", ["Settings profiles", "Logs", "Updates", "Launcher"]),
     ];
     private readonly List<(Panel Scroll, TableLayoutPanel Stack)> pageViews = [];
     private readonly (Panel Scroll, TableLayoutPanel Stack) simplePage = NewPage();
@@ -80,12 +80,26 @@ internal sealed class MainForm : Form
     private readonly ComboBox dsClass = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox dsCar = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly NumericUpDown dsLaps = new() { Minimum = 1, Maximum = 5, Value = 3, Width = 60 };
-    private readonly Button dsScan = new() { Text = "Read my Rally World lists", AutoSize = true };
-    private readonly Label dsNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
+    private readonly Button dsScan = new() { Text = LauncherState.ScanButton, AutoSize = true };
+    private RallyWorldLists dsLists = new([], "", false);
+    // Game profiles (DiRT's careers).
+    private readonly Label gpHelp = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0), Text = LauncherState.GameProfilesHelp };
+    private readonly Label gpLive = new() { AutoSize = true, MaximumSize = new Size(640, 0), AccessibleName = "DiRT's save" };
+    private readonly ListBox gpList = new() { Dock = DockStyle.Fill, Height = 96, IntegralHeight = false, AccessibleName = "Game profiles" };
+    private readonly Button gpUse = new() { Text = "Use this profile", AutoSize = true };
+    private readonly Button gpNew = new() { Text = "New profile…", AutoSize = true };
+    private readonly Button gpRename = new() { Text = "Rename…", AutoSize = true };
+    private readonly Button gpDelete = new() { Text = "Delete…", AutoSize = true };
+    private readonly Button gpUndo = new() { Text = "Undo", AutoSize = true };
+    private readonly Button gpOpen = new() { Text = "Open folder", AutoSize = true };
+    private readonly Label gpUndoNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0) };
+    private readonly Label dsNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0) };
+    private readonly Label dsHelp = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0), Text = LauncherState.DirectStartHelp };
+    private string? launchError; // why the last launch did not start, or null
     private List<RallyDiscipline> rallyWorld = [];
     private bool dsFilling;
-    // A list entry: DiRT's database name, shown readable.
-    private sealed record Choice(string Id) { public override string ToString() => RallyWorld.Pretty(Id); }
+    // A list entry: DiRT's database name, shown as the game names it.
+    private sealed record Choice(string Id, string Name) { public override string ToString() => Name; }
     private readonly CheckBox simpleView = new() { Text = "Simple view", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 7, 3, 3) };
     // What the simple view keeps: these controls (and their row labels), in these sections.
     private readonly HashSet<Control> simpleControls = [];
@@ -249,6 +263,7 @@ internal sealed class MainForm : Form
 
         // Direct start
         var directTable = Table();
+        Span(directTable, dsHelp);
         Span(directTable, directStart, "The mod presses the menu keys for you: title screen, main menu, Rally World, the race below, into the race. Keep your hands off the keyboard until it loads (about a minute). VR and monitor.");
         Row(directTable, "Discipline", dsDiscipline, "Rally World's disciplines your save has.");
         Row(directTable, "Country", dsCountry, "Where the event is.");
@@ -256,12 +271,48 @@ internal sealed class MainForm : Form
         Row(directTable, "Car class", dsClass, "The class, then the car.");
         Row(directTable, "Car", dsCar, "Your car (its first livery).");
         Row(directTable, "Laps", dsLaps, "For circuit races; stages ignore it.");
-        Span(directTable, dsScan, "Starts DiRT on the monitor, reads the single race lists your save offers (they grow as you unlock events) and closes it again: about a minute.");
         Span(directTable, dsNote);
-        dsScan.Click += async (_, _) => await Launch(vr: false, scan: true);
+        Span(directTable, dsScan, "Only needed when the save cannot be read directly: opens DiRT on the monitor for about a minute, reads the Rally World events in its menus, then closes.");
+        dsScan.Click += async (_, _) => await ReadEvents();
+        // Ticked before the events are known: read them first (then it stays ticked).
+        directStart.CheckedChanged += async (_, _) =>
+        {
+            if (dsFilling || !directStart.Checked || rallyWorld.Count > 0) return;
+            dsFilling = true;
+            directStart.Checked = false;
+            dsFilling = false;
+            if (!dsLists.FromSave) await ReadEvents();
+        };
         dsDiscipline.SelectedIndexChanged += (_, _) => FillDirectStart(dsDiscipline);
         dsCountry.SelectedIndexChanged += (_, _) => FillDirectStart(dsCountry);
         dsClass.SelectedIndexChanged += (_, _) => FillDirectStart(dsClass);
+
+        // Game profiles
+        var gameProfiles = Table();
+        Span(gameProfiles, gpHelp);
+        Span(gameProfiles, gpLive);
+        Span(gameProfiles, gpList, "Your game profiles: each is a DiRT save kept by the launcher. IN USE is the one DiRT has now.");
+        var gpButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0), WrapContents = true };
+        gpButtons.Controls.AddRange([gpUse, gpNew, gpRename, gpDelete, gpUndo, gpOpen]);
+        Span(gameProfiles, gpButtons);
+        Span(gameProfiles, gpUndoNote);
+        Tip(gpUse, "Puts the chosen profile's save into DiRT (DiRT must be closed). DiRT's save goes back into its own profile first, and is backed up.");
+        Tip(gpNew, "A new profile: a copy of DiRT's save, the same with everything unlocked, or a new career. DiRT's save is not changed.");
+        Tip(gpDelete, "Moves the chosen profile to the Recycle Bin (not the one in use).");
+        Tip(gpUndo, "Puts back DiRT's save from before the last change made here.");
+        Tip(gpOpen, "The profiles and backups, in Explorer.");
+        gpList.SelectedIndexChanged += (_, _) => ShowGameProfileButtons();
+        gpUse.Click += (_, _) => GameProfileAction(UseGameProfile);
+        gpNew.Click += (_, _) => GameProfileAction(NewGameProfile);
+        gpRename.Click += (_, _) => GameProfileAction(RenameGameProfile);
+        gpDelete.Click += (_, _) => GameProfileAction(DeleteGameProfile);
+        gpUndo.Click += (_, _) => GameProfileAction(UndoSaveChange);
+        gpOpen.Click += (_, _) => GameProfileAction(() =>
+        {
+            Directory.CreateDirectory(GameProfiles.Root);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(GameProfiles.Root) { UseShellExecute = true })?.Dispose();
+            return null;
+        });
 
         // Profiles
         var profileTable = Table();
@@ -300,7 +351,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Direct start", directTable), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Game profiles", gameProfiles), ("Direct start", directTable), ("Settings profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -418,7 +469,7 @@ internal sealed class MainForm : Form
         runtime.SelectedIndexChanged += (_, _) => ShowRuntime();
         runtimeBrowse.Click += (_, _) => BrowseRuntime();
         ShowRuntime();
-        folder.TextChanged += (_, _) => Check();
+        folder.TextChanged += (_, _) => { Check(); ShowDirectStart(); ShowGameProfiles(null); };
         Check();
         ShowSeats();
         ShowSimple();
@@ -639,6 +690,7 @@ internal sealed class MainForm : Form
         largeAddressAware.Checked = settings.LargeAddressAware;
         skipIntro.Checked = settings.SkipIntro;
         ShowDirectStart();
+        ShowGameProfiles(null);
         steadyCockpit.Checked = settings.SteadyCockpit;
         diagnostics.Checked = settings.Diagnostics;
         recenterKey.Value = new Shortcut(settings.RecenterKey, settings.RecenterMods);
@@ -783,6 +835,7 @@ internal sealed class MainForm : Form
         build.Text = check.BuildText;
         launchVr.Enabled = check.Known;
         launchFlat.Enabled = check.LooksLikeGame;
+        directStart.Enabled = check.LooksLikeGame && (rallyWorld.Count > 0 || !dsLists.FromSave);
         restore.Enabled = check.Pending;
         restore.Visible = restore.Enabled;
         if (restore.Enabled) status.Text = GameCheck.PendingText;
@@ -815,7 +868,8 @@ internal sealed class MainForm : Form
 
     private void ShowDirectStart()
     {
-        rallyWorld = RallyWorld.Load();
+        dsLists = RallyWorld.Read(folder.Text);
+        rallyWorld = dsLists.Disciplines;
         dsLaps.Value = Math.Clamp(settings.DirectStartLaps, 1, 5);
         var saved = settings.DirectStartEvent.Split('|');
         string Saved(int i) => saved.Length == 5 ? saved[i] : "";
@@ -823,15 +877,50 @@ internal sealed class MainForm : Form
         Fill(dsDiscipline, rallyWorld.Select(d => d.Id), Saved(0));
         dsFilling = false;
         FillDirectStart(dsDiscipline, saved.Length == 5 ? saved : null);
+        dsFilling = true;
         directStart.Checked = settings.DirectStart && rallyWorld.Count > 0;
-        foreach (Control c in new Control[] { directStart, dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps }) c.Enabled = rallyWorld.Count > 0;
-        dsNote.Text = LauncherState.DirectStartNote(rallyWorld.Count);
+        dsFilling = false;
+        // The lists show once the events are known; until then the tick reads them.
+        foreach (Control c in new Control[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps })
+        {
+            c.Visible = rallyWorld.Count > 0;
+            if (rowLabels.TryGetValue(c, out var label)) label.Visible = c.Visible;
+        }
+        // The scan in DiRT is only the fallback, for when the save cannot be read directly.
+        dsScan.Visible = GameInstall.LooksLikeGame(folder.Text) && !dsLists.FromSave;
+        directStart.Enabled = GameInstall.LooksLikeGame(folder.Text) && (rallyWorld.Count > 0 || !dsLists.FromSave);
+        dsNote.Text = dsLists.Note;
     }
 
-    private static void Fill(ComboBox box, IEnumerable<string> ids, string? select)
+    // Reads the events the save has unlocked (DiRT walks its menus and closes), once more if a key
+    // was missed; then Direct start is ticked when it worked. Every outcome is said under it.
+    private async Task ReadEvents()
+    {
+        string? error = null;
+        directStart.Enabled = dsScan.Enabled = false;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            LauncherState.RemoveScanError();
+            status.Text = dsNote.Text = attempt == 0 ? LauncherState.ScanStarted : LauncherState.ScanRetry;
+            launchError = null;
+            await Launch(vr: false, scan: true);
+            error = LauncherState.ScanError();
+            if (error is null && launchError is null && RallyWorld.Load().Count > 0) break;
+            if (error is null) { error = launchError ?? "DiRT closed before they were read"; break; } // only a missed key is worth another go
+        }
+        if (error is null && RallyWorld.Load().Count > 0) settings.DirectStart = true;
+        ShowDirectStart();
+        status.Text = LauncherState.ScanFinished(rallyWorld.Count, error);
+        if (error is not null) dsNote.Text = status.Text;
+        directStart.Enabled = dsScan.Enabled = true;
+        settings.Save();
+    }
+
+    private void Fill(ComboBox box, IEnumerable<string> ids, string? select)
     {
         box.Items.Clear();
-        foreach (var id in ids) box.Items.Add(new Choice(id));
+        var texts = GameText.For(settings.GameFolder);
+        foreach (var id in ids) box.Items.Add(new Choice(id, RallyWorld.Name(id, texts)));
         var index = box.Items.Cast<Choice>().ToList().FindIndex(c => c.Id == select);
         box.SelectedIndex = box.Items.Count == 0 ? -1 : Math.Max(0, index);
     }
@@ -868,7 +957,7 @@ internal sealed class MainForm : Form
         settings.Save();
         if (ApplyTelemetry() is { } telemetryProblem)
         {
-            status.Text = telemetryProblem;
+            status.Text = launchError = telemetryProblem;
             return;
         }
         launchVr.Enabled = launchFlat.Enabled = restore.Enabled = dsScan.Enabled = false;
@@ -876,23 +965,16 @@ internal sealed class MainForm : Form
         try
         {
             var request = SessionRequests.From(settings, settings.GameFolder ?? "", vr, settings.Runtime, scan ? RallyWorld.PathName : null);
-            if (scan) status.Text = LauncherState.ScanStarted;
             var result = await GameSession.RunAsync(request, progress);
-            if (scan)
-            {
-                ShowDirectStart();
-                status.Text = LauncherState.ScanFinished(rallyWorld.Count);
-                return;
-            }
-            status.Text = SessionRequests.Outcome(result);
+            if (!scan) status.Text = SessionRequests.Outcome(result);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            status.Text = error.Message;
+            status.Text = launchError = error.Message;
         }
         finally
         {
-            dsScan.Enabled = true;
+            if (!scan) dsScan.Enabled = true;
             // What the in-game settings panel saved during the session.
             if (settings.MergePanel())
             {
@@ -901,7 +983,96 @@ internal sealed class MainForm : Form
             }
             ShowSeats();
             Check();
+            // The race may have unlocked more, or DiRT made its first save.
+            if (!scan) { ShowDirectStart(); ShowGameProfiles(null); }
         }
+    }
+
+    // ---- Game profiles
+
+    private sealed record ProfileEntry(GameProfile Profile, bool Active) { public override string ToString() => LauncherState.ProfileLine(Profile, Active); }
+    private ProfileEntry? SelectedGameProfile => gpList.SelectedItem as ProfileEntry;
+
+    private void ShowGameProfiles(string? select)
+    {
+        var active = GameProfiles.ActiveId;
+        select ??= SelectedGameProfile?.Profile.Id;
+        gpList.BeginUpdate();
+        gpList.Items.Clear();
+        foreach (var profile in GameProfiles.List()) gpList.Items.Add(new ProfileEntry(profile, profile.Id == active));
+        var entries = gpList.Items.Cast<ProfileEntry>().ToList();
+        var pick = entries.FindIndex(p => p.Profile.Id == select);
+        if (pick < 0) pick = entries.FindIndex(p => p.Active);
+        gpList.SelectedIndex = entries.Count == 0 ? -1 : Math.Max(0, pick);
+        gpList.EndUpdate();
+        gpList.Visible = entries.Count > 0;
+        gpLive.Text = LauncherState.LiveSaveLine(folder.Text);
+        gpUndoNote.Text = GameProfiles.LastChange is { } last ? $"Undo puts back DiRT's save from before: {last.What} ({last.When:g})." : "";
+        gpUndoNote.Visible = gpUndoNote.Text.Length > 0;
+        ShowGameProfileButtons();
+    }
+
+    private void ShowGameProfileButtons()
+    {
+        var game = GameInstall.LooksLikeGame(folder.Text);
+        gpUse.Enabled = gpDelete.Enabled = SelectedGameProfile is { Active: false };
+        gpRename.Enabled = SelectedGameProfile is not null;
+        gpNew.Enabled = game;
+        gpUndo.Enabled = game && GameProfiles.LastChange is not null;
+    }
+
+    // Every profile action: its outcome in the status line, the lists (and Direct start's events) shown again.
+    private void GameProfileAction(Func<string?> action)
+    {
+        try { if (action() is { } done) status.Text = done; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException)
+        {
+            status.Text = error.Message;
+        }
+        ShowGameProfiles(null);
+        ShowDirectStart();
+    }
+
+    private bool Confirm(string question) => MessageBox.Show(this, question, "DiRT 1 VR", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
+
+    private string? UseGameProfile()
+    {
+        if (SelectedGameProfile is not { } item) return null;
+        if (!Confirm($"Put \"{item.Profile.Name}\" into DiRT?\n\nThe save DiRT has now goes back into its own profile (or is kept as a new one), and a backup is made first: Undo puts it back."))
+            return null;
+        return GameProfiles.Use(folder.Text, item.Profile);
+    }
+
+    private string? NewGameProfile()
+    {
+        var live = GameProfiles.Live(folder.Text, out _);
+        if (GameProfileDialogs.NewProfile(this, live is null ? "New career" : $"{(live.Player.Length > 0 ? live.Player : "My save")} - everything unlocked", live is not null) is not { } answer)
+            return null;
+        var made = GameProfiles.Create(folder.Text, answer.Name, answer.Start);
+        ShowGameProfiles(made.Id);
+        return $"Made \"{made.Name}\". Use this profile puts it into DiRT.";
+    }
+
+    private string? RenameGameProfile()
+    {
+        if (SelectedGameProfile is not { } item || GameProfileDialogs.Text(this, "New name for this profile:", item.Profile.Name) is not { } name) return null;
+        GameProfiles.Rename(item.Profile, name);
+        return $"Renamed to \"{name.Trim()}\".";
+    }
+
+    private string? DeleteGameProfile()
+    {
+        if (SelectedGameProfile is not { } item) return null;
+        if (!Confirm($"Move \"{item.Profile.Name}\" to the Recycle Bin?\n\nDiRT's own save is not touched. The Recycle Bin can restore it.")) return null;
+        GameProfiles.Delete(item.Profile);
+        return $"\"{item.Profile.Name}\" is in the Recycle Bin.";
+    }
+
+    private string? UndoSaveChange()
+    {
+        if (GameProfiles.LastChange is not { } last) return null;
+        if (!Confirm($"Undo \"{last.What}\" ({last.When:g})?\n\nDiRT gets back the save it had before; the save it has now is backed up first.")) return null;
+        return GameProfiles.Undo(folder.Text);
     }
 
     private void ShowPlacement()

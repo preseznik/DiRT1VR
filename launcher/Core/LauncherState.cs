@@ -106,13 +106,52 @@ internal static partial class LauncherState
             : $"{driving.Bindings.Count} binding(s): " + string.Join(", ", driving.Bindings.Select(b => b.Device).Distinct());
     }
 
-    public static string DirectStartNote(int disciplines) => disciplines > 0
-        ? $"From your save's lists ({File.GetLastWriteTime(RallyWorld.PathName):d}). Read them again after you unlock more."
-        : "Read your Rally World lists first: they depend on what your save has unlocked.";
+    // Direct start: what it does, and where the lists stand.
+    public const string DirectStartHelp = "Launch goes straight from DiRT's title screen into the race you pick here: the mod presses the menu keys for you (about a minute). In VR and on the monitor.";
 
-    public const string ScanStarted = "Reading your Rally World lists: DiRT starts, walks its menus and closes (about a minute; keep your hands off the keyboard).";
-    public static string ScanFinished(int disciplines) => disciplines > 0
-        ? $"Read {disciplines} disciplines from your Rally World. Pick the race under Direct start." : "Could not read the Rally World lists: see the logs.";
+    // A save in one line: "Player One · 0% complete · 6 of 76 unlocks".
+    public static string SaveLine(SaveSummary save) =>
+        $"{(save.Player.Length > 0 ? save.Player : "no name")} · {(save.Completion.Length > 0 ? save.Completion : "?")} complete · {save.Unlocked} of {save.Unlocks.Count} unlocks";
+
+    public static string ProfileLine(GameProfile profile, bool active) =>
+        profile.Name + "   —   " + (profile.Problem is not null ? "save not readable" : profile.Save is { } save ? SaveLine(save) : "new career") + (active ? "   ·   IN USE" : "");
+
+    // What DiRT has now, for the Game profiles section.
+    public static string LiveSaveLine(string? game)
+    {
+        if (!GameInstall.LooksLikeGame(game)) return "Choose the DiRT folder first (Game, above).";
+        var live = GameProfiles.Live(game!, out var problem);
+        if (problem is not null) return problem;
+        var active = GameProfiles.ActiveId is { } id ? GameProfiles.List().FirstOrDefault(p => p.Id == id) : null;
+        var from = active is null ? "" : $" (from \"{active.Name}\")";
+        return live is null ? $"DiRT has no save: it starts a new career{from}." : $"DiRT's save now: {SaveLine(live)}{from}.";
+    }
+
+    public const string GameProfilesHelp = "Keep several DiRT careers and switch between them. Use puts a profile's save into DiRT (DiRT must be closed); the save DiRT had goes back into its own profile, and a backup is made first, so Undo can put it back.";
+
+    public const string StartCopy = "A copy of the save DiRT has now";
+    public const string StartUnlocked = "The save DiRT has now, with every car, track and championship unlocked";
+    public const string StartNew = "A new career: DiRT asks for a profile name on its title screen and starts from 0%";
+
+    public const string ScanButton = "Read the events in DiRT";
+    public const string ScanStarted = "Reading the events your save has unlocked: DiRT opens on the monitor, walks its menus by itself and closes (about a minute). Do not type in DiRT's window meanwhile.";
+    public const string ScanRetry = "Reading the events again (DiRT missed a key the first time)…";
+
+    public static string ScanFinished(int disciplines, string? error) => error is null && disciplines > 0
+        ? $"Read {disciplines} disciplines in DiRT. Pick the race under Direct start."
+        : $"Could not read the events{(error is null ? "" : ": " + error)}. Try again; the session's logs (Setup, Logs) have the details.";
+
+    // A failed scan's reason (the renderer wrote it), or null; RemoveScanError before a scan.
+    public static string? ScanError()
+    {
+        try { return File.Exists(RallyWorld.ErrorPathName) ? File.ReadAllText(RallyWorld.ErrorPathName).Trim() : null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+    public static void RemoveScanError()
+    {
+        try { File.Delete(RallyWorld.ErrorPathName); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
 
     // Seat positions saved in the game, for the list (none: one line saying so). Error: a status line.
     public static (List<SeatPosition> Seats, string? Error) Seats()

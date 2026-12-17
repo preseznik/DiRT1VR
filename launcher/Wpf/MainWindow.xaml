@@ -89,11 +89,33 @@
                                     <TextBlock Text="{Binding BuildText}" Margin="0,8,0,0" />
                                 </StackPanel>
                             </w:Section>
+                            <w:Section Title="Game profiles">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding GameProfilesHelp}" Margin="0,0,0,6" />
+                                    <TextBlock Text="{Binding LiveSaveLine}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.Name="DiRT's save" />
+                                    <ListBox ItemsSource="{Binding GameProfileList}" SelectedItem="{Binding SelectedGameProfile}" MaxHeight="180"
+                                             Visibility="{Binding HasGameProfiles, Converter={x:Static w:ShownWhen.Instance}}" AutomationProperties.Name="Game profiles"
+                                             ToolTip="Your game profiles: each is a DiRT save kept by the launcher. IN USE is the one DiRT has now." />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="Use this profile" Command="{Binding UseGameProfile}"
+                                                ToolTip="Puts the chosen profile's save into DiRT (DiRT must be closed). DiRT's save goes back into its own profile first, and is backed up." />
+                                        <Button Content="New profile…" Command="{Binding NewGameProfile}"
+                                                ToolTip="A new profile: a copy of DiRT's save, the same with everything unlocked, or a new career. DiRT's save is not changed." />
+                                        <Button Content="Rename…" Command="{Binding RenameGameProfile}" />
+                                        <Button Content="Delete…" Command="{Binding DeleteGameProfile}" ToolTip="Moves the chosen profile to the Recycle Bin (not the one in use)." />
+                                        <Button Content="Undo" Command="{Binding UndoSaveChange}" ToolTip="Puts back DiRT's save from before the last change made here." />
+                                        <Button Content="Open folder" Command="{Binding OpenGameProfiles}" ToolTip="The profiles and backups, in Explorer." />
+                                    </WrapPanel>
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding UndoNote}" Margin="0,6,0,0"
+                                               Visibility="{Binding UndoNote, Converter={x:Static w:ShownWithText.Instance}}" />
+                                </StackPanel>
+                            </w:Section>
                             <w:Section Title="Direct start">
                                 <StackPanel>
-                                    <CheckBox Content="Start straight into this Rally World race" IsChecked="{Binding DirectStart}" IsEnabled="{Binding DirectStartAvailable}"
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartHelp}" Margin="0,0,0,6" />
+                                    <CheckBox Content="Start straight into this Rally World race" IsChecked="{Binding DirectStart}" IsEnabled="{Binding CanTickDirectStart}"
                                               ToolTip="The mod presses the menu keys for you: title screen, main menu, Rally World, the race below, into the race. Keep your hands off the keyboard until it loads (about a minute). VR and monitor." />
-                                    <StackPanel IsEnabled="{Binding DirectStartAvailable}">
+                                    <StackPanel Visibility="{Binding DirectStartAvailable, Converter={x:Static w:ShownWhen.Instance}}">
                                         <w:Field Label="Discipline" ToolTip="Rally World's disciplines your save has.">
                                             <ComboBox ItemsSource="{Binding Disciplines}" SelectedItem="{Binding Discipline}" AutomationProperties.Name="Discipline" />
                                         </w:Field>
@@ -113,9 +135,10 @@
                                             <ComboBox ItemsSource="{Binding LapChoices}" SelectedItem="{Binding Laps}" MinWidth="80" AutomationProperties.Name="Laps" />
                                         </w:Field>
                                     </StackPanel>
-                                    <Button Content="Read my Rally World lists" Command="{Binding Scan}" Margin="0,8,0,0"
-                                            ToolTip="Starts DiRT on the monitor, reads the single race lists your save offers (they grow as you unlock events) and closes it again: about a minute." />
-                                    <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartNote}" />
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartNote}" Margin="0,6,0,0" />
+                                    <Button Content="{Binding ScanButton}" Command="{Binding Scan}" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                            Visibility="{Binding ScanOffered, Converter={x:Static w:ShownWhen.Instance}}"
+                                            ToolTip="Only needed when the save cannot be read directly: opens DiRT on the monitor for about a minute, reads the Rally World events in its menus, then closes." />
                                 </StackPanel>
                             </w:Section>
                         </StackPanel>
@@ -312,7 +335,7 @@
                 <TabItem Header="05  SETUP" AutomationProperties.Name="Setup">
                     <ScrollViewer Style="{StaticResource PageScroll}">
                         <StackPanel>
-                            <w:Section Title="Profiles">
+                            <w:Section Title="Settings profiles">
                                 <StackPanel>
                                     <w:Field Label="Profile" ToolTip="Type a name and Save to keep the VR settings under it; pick one and Load to use it again.">
                                         <ComboBox IsEditable="True" ItemsSource="{Binding ProfileNames}" Text="{Binding ProfileName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Profile" />
