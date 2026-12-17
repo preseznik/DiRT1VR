@@ -51,6 +51,15 @@ internal static class Theme
             case CheckBox or RadioButton when root is ButtonBase { Tag: not "tab" } box:
                 box.BackColor = onInk ? Ink : Paper;
                 box.ForeColor = onInk ? Light : Ink;
+                if (box is CheckBox { Appearance: Appearance.Normal, CheckAlign: ContentAlignment.MiddleLeft } check)
+                {
+                    check.Paint -= PaintCheck;
+                    check.Paint += PaintCheck;
+                }
+                break;
+            case TrackBar slider:
+                slider.BackColor = Paper;
+                SliderPaint.Attach(slider);
                 break;
             case TextBox or ComboBox or NumericUpDown or ListBox:
                 root.BackColor = Light;
@@ -67,6 +76,31 @@ internal static class Theme
                 break;
         }
         foreach (Control child in root.Controls) Apply(child);
+    }
+
+    // A check box keeps Windows' layout, size (it scales with the display) and behaviour; its box is
+    // drawn over in the poster colours: a 2 px ink square, red with a light tick when checked.
+    private static void PaintCheck(object? sender, PaintEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        var size = CheckBoxRenderer.GetGlyphSize(e.Graphics, System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal);
+        var r = new Rectangle(0, (box.ClientSize.Height - size.Height) / 2, size.Width, size.Height);
+        var onInk = box.BackColor == Ink;
+        var line = Color.FromArgb(box.Enabled ? 255 : 255, box.Enabled ? (onInk ? Light : Ink) : Rule);
+        using (var back = new SolidBrush(box.Checked ? (box.Enabled ? Red : Rule) : Light)) e.Graphics.FillRectangle(back, r);
+        using (var edge = new Pen(line, Math.Max(2, Px(box, 2))) { Alignment = PenAlignment.Inset }) e.Graphics.DrawRectangle(edge, r);
+        if (box.Checked)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var tick = new Pen(Light, Math.Max(2, Px(box, 2))) { StartCap = LineCap.Square, EndCap = LineCap.Square };
+            float x = r.X, y = r.Y, w = r.Width, h = r.Height;
+            e.Graphics.DrawLines(tick, new[] { new PointF(x + w * .24f, y + h * .52f), new PointF(x + w * .42f, y + h * .70f), new PointF(x + w * .76f, y + h * .30f) });
+        }
+        else if (box.CheckState == CheckState.Indeterminate)
+        {
+            using var mark = new SolidBrush(Ink);
+            e.Graphics.FillRectangle(mark, Rectangle.Inflate(r, -r.Width / 4, -r.Height / 4));
+        }
     }
 
     private static void Flat(ButtonBase button, Color back, Color fore, Color border, Color hover, Color down)
@@ -240,5 +274,81 @@ internal sealed class Footer : TableLayoutPanel
     {
         base.OnPaint(e);
         if (Theme.On) Theme.Stripes(e.Graphics, new Rectangle(0, 0, Width, Theme.Px(this, 6)), Theme.Px(this, 6), Theme.Px(this, 5));
+    }
+}
+
+// A slider drawn in the poster colours: an ink channel, a red bar up to the value and a square
+// red thumb (ink while dragged); keyboard focus is a dashed frame. Windows still does the
+// mouse, the keys and the thumb's place (TBM_GETTHUMBRECT / TBM_GETCHANNELRECT); only its
+// painting is replaced.
+internal sealed class SliderPaint : NativeWindow
+{
+    private const int WmPaint = 0x000F, WmEraseBkgnd = 0x0014, TbmGetThumbRect = 0x0400 + 25, TbmGetChannelRect = 0x0400 + 26;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TrackBar, object> Themed = new();
+    private readonly TrackBar slider;
+    private SliderPaint(TrackBar slider) { this.slider = slider; }
+
+    public static void Attach(TrackBar slider)
+    {
+        if (Themed.TryGetValue(slider, out _)) return;
+        Themed.Add(slider, slider);
+        var paint = new SliderPaint(slider);
+        if (slider.IsHandleCreated) paint.AssignHandle(slider.Handle);
+        slider.HandleCreated += (_, _) => paint.AssignHandle(slider.Handle);
+        slider.HandleDestroyed += (_, _) => paint.ReleaseHandle();
+        slider.ValueChanged += (_, _) => slider.Invalidate();
+        slider.GotFocus += (_, _) => slider.Invalidate();
+        slider.LostFocus += (_, _) => slider.Invalidate();
+        slider.EnabledChanged += (_, _) => slider.Invalidate();
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Rect { public int L, T, R, B; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, ref Rect l);
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmEraseBkgnd) { m.Result = (IntPtr)1; return; }
+        if (m.Msg != WmPaint) { base.WndProc(ref m); return; }
+        // Let Windows validate the area with its own paint into nothing, then draw over it.
+        base.WndProc(ref m);
+        using var g = Graphics.FromHwnd(Handle);
+        Draw(g);
+    }
+
+    private void Draw(Graphics g)
+    {
+        var thumb = new Rect(); var channel = new Rect();
+        SendMessage(Handle, TbmGetThumbRect, IntPtr.Zero, ref thumb);
+        SendMessage(Handle, TbmGetChannelRect, IntPtr.Zero, ref channel);
+        var size = slider.ClientSize;
+        using (var back = new SolidBrush(slider.BackColor)) g.FillRectangle(back, 0, 0, size.Width, size.Height);
+        var line = Theme.Px(slider, 4);
+        var mid = (thumb.T + thumb.B) / 2;
+        var enabled = slider.Enabled;
+        using (var ink = new SolidBrush(enabled ? Theme.Ink : Theme.Rule))
+            g.FillRectangle(ink, channel.L, mid - line / 2, Math.Max(0, channel.R - channel.L), line);
+        var tw = Math.Max(Theme.Px(slider, 12), thumb.R - thumb.L);
+        var cx = (thumb.L + thumb.R) / 2;
+        var span = slider.Maximum - slider.Minimum;
+        // The red bar starts at zero when the range crosses it (a height of -10 cm), else at the minimum.
+        var zero = slider.Minimum < 0 && slider.Maximum > 0 && span > 0
+            ? channel.L + (int)((long)(channel.R - channel.L) * -slider.Minimum / span) : channel.L;
+        using (var red = new SolidBrush(enabled ? Theme.Red : Theme.Rule))
+        {
+            g.FillRectangle(red, Math.Min(zero, cx), mid - line / 2, Math.Abs(cx - zero), line);
+            var th = Math.Min(size.Height - 2, Theme.Px(slider, 22));
+            var box = new Rectangle(cx - tw / 2, mid - th / 2, tw, th);
+            using var face = new SolidBrush(enabled ? (Control.MouseButtons == MouseButtons.Left && slider.Capture ? Theme.Ink : Theme.Red) : Theme.Rule);
+            g.FillRectangle(face, box);
+            using var edge = new Pen(Theme.Ink, Theme.Px(slider, 2)) { Alignment = PenAlignment.Inset };
+            g.DrawRectangle(edge, box);
+        }
+        if (slider.Focused)
+        {
+            using var focus = new Pen(Color.FromArgb(0x23, 0x61, 0x8B), Theme.Px(slider, 2)) { DashStyle = DashStyle.Dash };
+            g.DrawRectangle(focus, 1, 1, size.Width - 3, size.Height - 3);
+        }
     }
 }
