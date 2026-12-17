@@ -3,7 +3,7 @@
 ## 0.1.8
 
 - The launcher is now a WPF window (the same five pages, footer and Simple view; sharper on high-DPI
-  screens, follows Windows high contrast). The WinForms launcher stays as **Classic**: Setup →
+  screens, follows Windows high contrast). The WinForms launcher stays as Classic: Setup →
   Launcher → Look switches from the next start, and `DiRT1VR.exe --classic` / `--modern` picks one
   for a single start. If the new window cannot open, the Classic one does
   (`logs\launcher-wpf-error.txt` says why). Screenshots: `docs/launcher/wpf/`.
@@ -27,7 +27,7 @@
 - Direct start (launcher): straight from the title screen into a Rally World single race you
   pick (discipline, country, track, car class, car, laps). DiRT 1 has no start option for this, so
   the mod walks the menus itself (title, main menu, Rally World, each list by its name) in about a
-  minute; the lists come from your save (**Read my Rally World lists**). In VR and on the monitor.
+  minute; the lists come from your save (Read my Rally World lists). In VR and on the monitor.
 
 ## 0.1.6
 
