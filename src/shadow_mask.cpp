@@ -40,6 +40,7 @@ std::mutex lock;
 std::unordered_map<IDirect3DPixelShader9*, Patch> patched; // shaders with a screenProj constant
 const Patch* current{};    // the bound pixel shader's, if it is one of them
 unsigned corrections = 0;
+unsigned bothEyes = 0;       // bit 0: an eye with its centre to the left corrected, bit 1: to the right
 
 // The constant table (CTAB comment) of shader model 2/3 bytecode: the registers named
 // screenProj and clip2depth0..2.
@@ -117,6 +118,13 @@ HRESULT STDMETHODCALLTYPE HookSetPsConst(IDirect3DDevice9* device, UINT start, c
         changed = true;
     }
     if(changed && ++corrections == 1) Log("shadow mask: positions rebuilt with the eye's field of view (centre offset %.3f, %.3f)", ox, oy);
+    if(changed && bothEyes != 3) { // the end-to-end test's helmet-view check reads this line
+        static float offsets[2]{};
+        const int side = ox < 0 ? 0 : 1;
+        offsets[side] = ox;
+        if((bothEyes |= 1u << side) == 3)
+            Log("shadow mask: corrected in both eyes (centre offsets %.3f and %.3f)", offsets[0], offsets[1]);
+    }
     return realSetPsConst(device, start, changed ? values[0] : data, count);
 }
 

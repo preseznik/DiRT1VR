@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.7
 
+- Races start in the helmet view again by default (launcher: VR view → Cockpit view; Dashboard is
+  still there). A launcher that had the 0.1.5/0.1.6 default (Dashboard) moves to Helmet once.
 - New launcher look and layout: five pages (Drive, VR, HUD & screens, Controls, Setup) under
   numbered tabs, with Launch VR, Launch and the status always at the bottom; Simple view is one page
   of its own. Poster-style colours (cream, ink, red; after the "Constructivism" style of

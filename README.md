@@ -6,7 +6,7 @@ a private D3D11 device owns the OpenXR session.
 
 **Status: early (0.1.5).** Menus are shown on a flat virtual screen in the headset; in a race the
 scene is drawn once per eye with head tracking in the cockpit (tested on xr-sim), races start in
-the cockpit (dashboard view by default, or the helmet view) with a steady cockpit camera, and the race HUD and the race menus are a panel in
+the cockpit (helmet view by default, or the dashboard view) with a steady cockpit camera, and the race HUD and the race menus are a panel in
 the cockpit. Chase cameras and replays are shown on the flat screen. Tab opens an in-game VR settings panel. In VR the game runs at the headset's eye size whatever its resolution setting, and the
 launcher puts the user's setting back after the session (see [Roadmap](#roadmap)).
 
@@ -196,7 +196,9 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
 8. 0.1.5 (done): dashboard view start by default, crash reports, intro skip, settings profiles
    and simple view, 3D screenshots, release publish script.
 9. 0.1.6 (done): telemetry settings, pad rumble strength, repeatable end-to-end races
-   (`--launch --set`). Next: direct stage start, driving controls.
+   (`--launch --set`).
+10. 0.1.7 (done): direct stage start, driving controls, new launcher look and pages, the helmet
+   view's steering wheel in both eyes (per-eye shadow mask), helmet view default again.
 
 Fixed (helmet view, steering wheel rim black in the left eye): the sun's shadows are drawn as a
 screen-space mask that rebuilds each pixel's position with a centred field of view (`screenProj`);

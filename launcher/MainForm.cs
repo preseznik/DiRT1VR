@@ -162,7 +162,7 @@ internal sealed class MainForm : Form
         Span(view, eyeSize);
         Row(view, "Game window in 3D shows", mirror, "What the game window on the monitor shows while the race is in 3D.");
         Span(view, cockpitStart, "Races start in the cockpit view chosen below; the game's own saved camera is left as it is.");
-        Row(view, "Cockpit view", startView, "Dashboard: the driver's seat without the helmet. Helmet: with the driver's arms, but on headsets with a wide outer view (Quest) the left eye can miss the steering wheel.");
+        Row(view, "Cockpit view", startView, "Helmet (the default): the driver's view with the arms on the steering wheel. Dashboard: the driver's seat without the helmet, closer to the wheel.");
         Span(view, steadyCockpit, "In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you.");
         Span(view, stereoOutside, "Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you.");
         Span(view, skipIntro, "The game starts at its title screen. No game file is changed; the credits still play.");
@@ -627,7 +627,7 @@ internal sealed class MainForm : Form
         levelHorizon.Checked = settings.LevelHorizon;
         mirror.SelectedIndex = Math.Clamp(settings.Mirror, 0, 2);
         cockpitStart.Checked = settings.CockpitStart;
-        startView.SelectedIndex = settings.StartView == "head-cam" ? 1 : 0;
+        startView.SelectedIndex = settings.StartView == "dashboard" ? 0 : 1;
         largeAddressAware.Checked = settings.LargeAddressAware;
         skipIntro.Checked = settings.SkipIntro;
         ShowDirectStart();
@@ -724,7 +724,7 @@ internal sealed class MainForm : Form
         settings.LevelHorizon = levelHorizon.Checked;
         settings.Mirror = Math.Max(0, mirror.SelectedIndex);
         settings.CockpitStart = cockpitStart.Checked;
-        settings.StartView = startView.SelectedIndex == 1 ? "head-cam" : "dashboard";
+        settings.StartView = startView.SelectedIndex == 0 ? "dashboard" : "head-cam";
         settings.LargeAddressAware = largeAddressAware.Checked;
         settings.SkipIntro = skipIntro.Checked;
         CollectDirectStart();

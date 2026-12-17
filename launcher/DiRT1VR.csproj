@@ -9,7 +9,7 @@
     <RootNamespace>DiRT1VR</RootNamespace>
     <AssemblyName>DiRT1VR</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.1.6</Version>
+    <Version>0.1.7</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

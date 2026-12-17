@@ -24,9 +24,9 @@ internal sealed class LauncherSettings
     public int HudHeightCm { get; set; } = -10;
     public bool StereoOutside { get; set; }
     public bool CockpitStart { get; set; } = true;
-    // The cockpit view races start in: "dashboard" (default) or "head-cam" (the helmet view, whose
-    // steering wheel the left eye can miss on headsets with a wide outer view).
-    public string StartView { get; set; } = "dashboard";
+    // The cockpit view races start in: "head-cam" (the helmet view, default again since 0.1.7) or
+    // "dashboard".
+    public string StartView { get; set; } = "head-cam";
     public bool SteadyCockpit { get; set; } = true;
     public bool FpsDisplay { get; set; }
     public bool LevelHorizon { get; set; } = true;
@@ -60,7 +60,7 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_SCREEN_CM"] = string.Create(invariant, $"{ScreenDistanceCm},{ScreenWidthCm},{ScreenHeightCm},{ScreenCurvePercent}");
         environment["DIRT1VR_SCREEN_FOLLOW"] = ScreenFollow ? "1" : "0";
         environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
-        environment["DIRT1VR_START_VIEW"] = StartView == "head-cam" ? "head-cam" : "dashboard";
+        environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
         environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
         if (DirectStart && DirectStartEvent.Split('|') is { Length: 5 } parts && parts.All(p => p.Length > 0))
@@ -142,6 +142,9 @@ internal sealed class LauncherSettings
             if (File.Exists(PathName)) settings = JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(PathName)) ?? new();
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
+        // 0.1.5 and 0.1.6 started races in the dashboard view by default only because the helmet
+        // view's left eye lost the steering wheel (fixed in 0.1.7): their default goes back to the helmet.
+        if (settings.LastVersion is "0.1.5" or "0.1.6" && settings.StartView == "dashboard") settings.StartView = "head-cam";
         settings.MergePanel();
         return settings;
     }

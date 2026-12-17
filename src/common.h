@@ -23,7 +23,7 @@ struct Config {
     bool stereoOutside{};
     bool steadyCockpit{true}; // DIRT1VR_STEADY_COCKPIT=0: the game's head and body movement in the cockpit stays
     bool cockpitStart{true};  // DIRT1VR_COCKPIT_START=0: races start in the game's saved view, not the cockpit view
-    char startView[24]{"dashboard"}; // DIRT1VR_START_VIEW: which cockpit view races start in (dashboard or head-cam)
+    char startView[24]{"head-cam"}; // DIRT1VR_START_VIEW: which cockpit view races start in (dashboard or head-cam)
     // DIRT1VR_SHADOWS: 1 (default) fits the sun's shadow maps once per frame to the game's own
     // camera, widened to both eyes' field of view, so they hold still when the head moves;
     // 0 lets each eye fit them to its head-tracked view (0.1.1 behaviour).
