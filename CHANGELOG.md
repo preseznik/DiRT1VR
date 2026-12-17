@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.5 (in progress)
+## 0.1.5
 
 - When DiRT crashes, its log gets the crash (where, the registers, the game's call stack) and the
   session's log folder a crash report (DiRT-<process>.dmp, a few tens of MB; the newest 3 are

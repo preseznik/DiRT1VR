@@ -4,7 +4,7 @@ Play Colin McRae: DiRT (2007) in a VR headset through OpenXR. Built the same way
 a `d3d9.dll` proxy runs the game's Direct3D 9 on Windows' D3D9On12, on the headset's adapter, and
 a private D3D11 device owns the OpenXR session.
 
-**Status: early (0.1.4).** Menus are shown on a flat virtual screen in the headset; in a race the
+**Status: early (0.1.5).** Menus are shown on a flat virtual screen in the headset; in a race the
 scene is drawn once per eye with head tracking in the cockpit (tested on xr-sim), races start in
 the cockpit (dashboard view by default, or the helmet view) with a steady cockpit camera, and the race HUD and the race menus are a panel in
 the cockpit. Chase cameras and replays are shown on the flat screen. Tab opens an in-game VR settings panel. In VR the game runs at the headset's eye size whatever its resolution setting, and the
@@ -186,5 +186,7 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
 7. 0.1.4 (done): F9 VR key, level horizon, game window mirror, launcher sections, log
    cleanup, updates and Help / About, rebindable controls, menu screen height/curve/follow, OpenXR
    add-on handling, game folder detection, troubleshooting and licences, package verification and
-   end-to-end tests, field of view crop and VR antialiasing. Next: the helmet-view steering wheel
-   in the left eye (known issue), and the low-priority parity items.
+   end-to-end tests, field of view crop and VR antialiasing.
+8. 0.1.5 (done): dashboard view start by default, crash reports, intro skip, settings profiles
+   and simple view, 3D screenshots, release publish script. Next: the helmet-view steering wheel
+   in the left eye (known issue), driving controls, rumble, direct stage start, telemetry.
