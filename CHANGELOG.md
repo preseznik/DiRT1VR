@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The launcher is now a WPF window (the same five pages, footer and Simple view; sharper on high-DPI
+  screens, follows Windows high contrast). The WinForms launcher stays as **Classic**: Setup →
+  Launcher → Look switches from the next start, and `DiRT1VR.exe --classic` / `--modern` picks one
+  for a single start. If the new window cannot open, the Classic one does
+  (`logs\launcher-wpf-error.txt` says why). Screenshots: `docs/launcher/wpf/`.
+- The launcher's logic is a shared library (DiRT1VR.Core) under both looks; the single-file
+  launcher is compressed (about 75 MB instead of 116 MB).
+
 ## 0.1.7
 
 - Races start in the helmet view again by default (launcher: VR view → Cockpit view; Dashboard is

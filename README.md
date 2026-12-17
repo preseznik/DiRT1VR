@@ -78,7 +78,10 @@ game folder, VR runtime, VR resolution and HUD distance.
 
 The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Direct start), **VR** (VR runtime,
 VR view), **HUD & screens** (Race HUD, Menu screen, Seat positions), **Controls** (Controls,
-Telemetry) and **Setup** (Profiles, Logs, Updates). Launch VR and Launch are always at the bottom.
+Telemetry) and **Setup** (Profiles, Logs, Updates, Launcher). Launch VR and Launch are always at the bottom.
+**Setup → Launcher → Look** chooses the window from the next start: Modern (WPF, the default) or
+Classic (the earlier WinForms window, same settings); `DiRT1VR.exe --classic` or `--modern` chooses
+for one start. Screenshots of every page are in [docs/launcher/wpf](docs/launcher/wpf).
 
 | Section | Settings |
 | --- | --- |
