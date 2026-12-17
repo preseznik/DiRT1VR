@@ -13,6 +13,7 @@
 
 #ifdef DIRT1VR_TEST_HOOKS
 namespace dirt1vr::test_pad { void Install() noexcept; }
+namespace dirt1vr::fe_watch { void Install() noexcept; }
 #endif
 
 namespace dirt1vr::window_pause { void Install() noexcept; }
@@ -126,6 +127,7 @@ static void OnGameCodeReady() {
     }
 #ifdef DIRT1VR_TEST_HOOKS
     test_pad::Install();
+    fe_watch::Install();
 #endif
     if(GetConfig().vr) input::Install(); // the settings panel's keys stay away from the game
     probe::Install();

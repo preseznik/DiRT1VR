@@ -23,6 +23,7 @@ extern const unsigned dirt1vr_slot_d3d9_CreateDevice, dirt1vr_slot_dev_Reset, di
 // with the analysis of DiRT's renderer.
 #ifdef DIRT1VR_TEST_HOOKS
 namespace dirt1vr::crash_watch { void TestTick() noexcept; }
+namespace dirt1vr::fe_watch { void Tick() noexcept; }
 #endif
 
 namespace dirt1vr {
@@ -164,6 +165,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, c
     presentPhase = 1;
 #ifdef DIRT1VR_TEST_HOOKS
     crash_watch::TestTick();
+    fe_watch::Tick();
 #endif
     probe::OnPresent(device);
     stereo::BeforePresent(device);
