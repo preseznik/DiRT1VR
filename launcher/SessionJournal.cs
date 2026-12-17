@@ -5,14 +5,17 @@ using System.Text.Json;
 namespace DiRT1VR;
 
 internal sealed record JournalFile(string Relative, string Sha256);
+// A game file the session changed: its original bytes (base64) and the hash of what the session wrote.
+internal sealed record ReplacedFile(string Relative, string Original, string WrittenSha256);
 
 // What a session put into the game folder, written before the files themselves, so that a crash,
 // a power cut or a killed launcher can always be undone with Restore original files.
 // Same idea as rFactor1VR's SessionJournal: only files this session wrote, checked by hash, are removed.
 // Resolution: the game's resolution setting before a VR session, put back afterwards (GameSettings).
+// ActionMapPaths: ActionMap\actionMapPaths.xml as it was, while the session lists its driving controls maps.
 // LaaOriginal: the hash of DiRT.exe before the session set its Large Address Aware bit (null: not set).
 internal sealed record SessionJournal(string Game, DateTime StartedUtc, bool Vr, List<JournalFile> Files, GameResolution? Resolution = null,
-    string? LaaOriginal = null, Dictionary<string, int>? Multisampling = null)
+    string? LaaOriginal = null, Dictionary<string, int>? Multisampling = null, ReplacedFile? ActionMapPaths = null)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -65,6 +68,24 @@ internal sealed record SessionJournal(string Game, DateTime StartedUtc, bool Vr,
                 continue;
             }
             File.Delete(path);
+        }
+        if (ActionMapPaths is not null)
+        {
+            try
+            {
+                var path = CheckRelative(Game, ActionMapPaths.Relative);
+                if (File.Exists(path) && !string.Equals(GameInstall.Sha256(path), ActionMapPaths.WrittenSha256, StringComparison.OrdinalIgnoreCase))
+                    kept.Add($"{ActionMapPaths.Relative} changed since this session wrote it, so it was left in place.");
+                else
+                {
+                    File.WriteAllBytes(path, Convert.FromBase64String(ActionMapPaths.Original));
+                    notes?.Add("Put the game's controller maps back.");
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException)
+            {
+                kept.Add($"Could not put {ActionMapPaths.Relative} back: {error.Message}");
+            }
         }
         if (LaaOriginal is not null)
         {

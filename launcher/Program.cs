@@ -20,6 +20,9 @@ internal static class Program
         }
         using var mutex = new Mutex(false, MutexName);
         if (args.Length > 0 && args[0] == "--launch") return Launch(args[1..]);
+        // DiRT1VR.exe --driving-preview <game> <driving.json> <folder>: writes the ActionMap files a
+        // session would put into the game (for checking them); the game folder is only read.
+        if (args.Length == 4 && args[0] == "--driving-preview") return DrivingPreview(args[1], args[2], args[3]);
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
         return 0;
@@ -32,6 +35,7 @@ internal static class Program
     // this session only; nothing is saved. Exit code: the game's, 2 when VR did not start, 3 when the
     // session could not start, 4 when DiRT crashed. --scan: the mod reads the player's Rally World lists
     // into <file> (the Direct start section's rallyworld.json) and closes DiRT, instead of a direct start.
+    // --driving <json>: driving controls from that file instead of the saved driving-controls.json.
     private static bool SetOnce(LauncherSettings settings, string assignment)
     {
         var parts = assignment.Split('=', 2);
@@ -52,11 +56,11 @@ internal static class Program
         var vr = true;
         var game = settings.GameFolder ?? GameInstall.Detect();
         var runtime = settings.Runtime;
-        string? scan = null;
+        string? scan = null, driving = null;
         OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest;
         for (var i = 0; i < args.Length; ++i)
         {
-            if (args[i] is "--runtime" or "--game" or "--runtime-manifest" or "--set" or "--scan" && i + 1 >= args.Length) return 3;
+            if (args[i] is "--runtime" or "--game" or "--runtime-manifest" or "--set" or "--scan" or "--driving" && i + 1 >= args.Length) return 3;
             string Value() => ++i < args.Length ? args[i] : throw new ArgumentException($"{args[i - 1]} needs a value.");
             switch (args[i])
             {
@@ -69,6 +73,7 @@ internal static class Program
                 case "--runtime-manifest": OpenXrRuntimes.OtherManifest = Path.GetFullPath(Value()); runtime = OpenXrRuntimes.Other; break;
                 case "--set": if (!SetOnce(settings, Value())) return 3; break;
                 case "--scan": scan = Path.GetFullPath(Value()); break;
+                case "--driving": driving = Path.GetFullPath(Value()); break;
                 default: return 3;
             }
         }
@@ -76,12 +81,32 @@ internal static class Program
         try
         {
             var request = new SessionRequest(game, vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
-                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(settings, scan), runtime);
+                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(settings, scan), runtime,
+                scan is null ? DrivingControls.Load(driving) : null);
             var result = GameSession.RunAsync(request, new Progress<string>()).GetAwaiter().GetResult();
             return result.VrProblem is not null ? 2 : result.Crash is not null ? 4 : result.ExitCode;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
+            return 3;
+        }
+    }
+
+    private static int DrivingPreview(string game, string json, string folder)
+    {
+        try
+        {
+            var files = DrivingControls.Load(Path.GetFullPath(json)).SessionFiles(game);
+            if (files is not { } f) return 1;
+            Directory.CreateDirectory(folder);
+            foreach (var (name, content) in f.Maps) File.WriteAllText(Path.Combine(folder, Path.GetFileName(name)), content);
+            File.WriteAllText(Path.Combine(folder, "actionMapPaths.xml"), f.Paths);
+            File.WriteAllLines(Path.Combine(folder, "notes.txt"), f.Notes);
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            Console.Error.WriteLine(error.Message);
             return 3;
         }
     }

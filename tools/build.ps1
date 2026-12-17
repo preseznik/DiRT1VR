@@ -34,6 +34,25 @@ $batchPath = Join-Path (Split-Path $BuildDir -Parent) 'native-build.cmd'
 & $env:ComSpec /d /c $batchPath
 if ($LASTEXITCODE) { throw 'Native build failed.' }
 
+# The launcher's controller capture helper (Driving controls): 64-bit, like the launcher.
+if (!$TestHooks) {
+    $inputBuild = Join-Path (Split-Path $BuildDir -Parent) 'driving-input-x64'
+    $inputBatch = @"
+@echo off
+call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul
+if errorlevel 1 exit /b 1
+"$cmake" -S "$root\tools\driving-input" -B "$inputBuild" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" -DCMAKE_BUILD_TYPE=Release
+if errorlevel 1 exit /b 1
+"$cmake" --build "$inputBuild" --parallel 8 --target driving_input
+exit /b %errorlevel%
+"@
+    $inputBatchPath = Join-Path (Split-Path $BuildDir -Parent) 'driving-input-build.cmd'
+    [IO.File]::WriteAllText($inputBatchPath, $inputBatch, [Text.Encoding]::ASCII)
+    & $env:ComSpec /d /c $inputBatchPath
+    if ($LASTEXITCODE) { throw 'Controller capture helper build failed.' }
+    Copy-Item -LiteralPath (Join-Path $inputBuild 'driving_input.dll') -Destination (Join-Path $BuildDir 'bin') -Force
+}
+
 $launcher = Join-Path $root 'launcher/DiRT1VR.csproj'
 if (!$NativeOnly -and !$TestHooks -and (Test-Path -LiteralPath $launcher)) {
     & dotnet build $launcher -c Release --nologo "-p:NativeBin=$BuildDir\bin"

@@ -20,6 +20,8 @@
   <ItemGroup>
     <!-- The d3d9.dll proxy, staged into the game folder for each session. -->
     <Content Condition="Exists('$(NativeBin)\d3d9.dll')" Include="$(NativeBin)\d3d9.dll" Link="renderer\d3d9.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- The controller capture helper (Driving controls), 64-bit like the launcher. -->
+    <Content Condition="Exists('$(NativeBin)\driving_input.dll')" Include="$(NativeBin)\driving_input.dll" Link="driving_input.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Help / About: What's new and Open README. -->
     <Content Include="..\CHANGELOG.md;..\README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>

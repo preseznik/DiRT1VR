@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Driving controls (launcher, Controls → Set up…): bind a wheel, pedals, shifter, Xbox controller
+  or keys to DiRT's driving actions, one by one or with a wizard. Each launch writes them into
+  DiRT's controller maps (over the game's own map for that device, so actions you leave alone
+  stay as they are) and puts the game's files back afterwards.
 - Direct start (launcher): straight from the title screen into a Rally World single race you
   pick (discipline, country, track, car class, car, laps). DiRT 1 has no start option for this, so
   the mod walks the menus itself (title, main menu, Rally World, each list by its name) in about a

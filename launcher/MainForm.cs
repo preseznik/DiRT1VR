@@ -56,6 +56,8 @@ internal sealed class MainForm : Form
         Items = { "0: basic", "1: more", "2: more still", "3: full (SimHub and most tools)" } };
     private readonly Label telemetryNote = new() { AutoSize = true };
     private GameTelemetry? telemetryRead; // what the game's file held when it was read
+    private readonly Button drivingButton = new() { Text = "Set up…", AutoSize = true };
+    private readonly Label drivingSummary = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(6, 8, 0, 0) };
     private readonly CheckBox directStart = new() { Text = "Start straight into this Rally World race", AutoSize = true };
     private readonly ComboBox dsDiscipline = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox dsCountry = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
@@ -189,6 +191,18 @@ internal sealed class MainForm : Form
 
         // Controls
         var controls = Table();
+        var drivingRow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0), WrapContents = false };
+        drivingRow.Controls.AddRange([drivingButton, drivingSummary]);
+        Row(controls, "Driving controls", drivingRow, "Bind your wheel, pedals, shifter, controller or keys to DiRT's driving actions; they replace the game's own for each action you set, at the next launch.");
+        drivingButton.Click += (_, _) =>
+        {
+            using var form = new DrivingControlsForm(DrivingControls.Load());
+            if (form.ShowDialog(this) != DialogResult.OK) return;
+            try { form.Result.Save(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { status.Text = "Driving controls not saved: " + error.Message; }
+            ShowDriving();
+        };
+        ShowDriving();
         Row(controls, "Controller rumble", rumblePercent, "How strong an Xbox controller's rumble is: 100 % is the game's own, which is weak on a controller. More makes weak rumble stronger; full rumble stays full.");
         Span(controls, levelHorizon, "Recentring turns the view to where you look but keeps the horizon level. Off: it also takes your head's tilt.");
         Row(controls, "Recentre", recenterKey, "Recentres the cockpit (or the menu screen). Click, then press the key with Ctrl, Alt or Shift if you want.");
@@ -791,6 +805,13 @@ internal sealed class MainForm : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "Telemetry not changed: " + error.Message; }
     }
 
+    private void ShowDriving()
+    {
+        var driving = DrivingControls.Load();
+        drivingSummary.Text = !driving.Enabled || driving.Bindings.Count == 0 ? "the game's own"
+            : $"{driving.Bindings.Count} binding(s): " + string.Join(", ", driving.Bindings.Select(b => b.Device).Distinct());
+    }
+
     private void ShowDirectStart()
     {
         rallyWorld = RallyWorld.Load();
@@ -856,7 +877,7 @@ internal sealed class MainForm : Form
         try
         {
             var request = new SessionRequest(settings.GameFolder ?? "", vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
-                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(scan), settings.Runtime);
+                settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, Renderer(scan), settings.Runtime, scan ? null : DrivingControls.Load());
             if (scan) status.Text = "Reading your Rally World lists: DiRT starts, walks its menus and closes (about a minute; keep your hands off the keyboard).";
             var result = await GameSession.RunAsync(request, progress);
             if (scan)

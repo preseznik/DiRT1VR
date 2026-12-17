@@ -4,7 +4,7 @@ using System.Globalization;
 namespace DiRT1VR;
 
 internal sealed record SessionRequest(string Game, bool Vr, int EyePercent, int ScreenDistanceCm, int ScreenWidthCm, int HudDistanceCm, int HudWidthCm, int HudHeightCm, bool StereoOutside, bool CockpitStart, bool SteadyCockpit, bool LargeAddressAware, bool FpsDisplay, bool LevelHorizon, int Mirror, bool Diagnostics, int Msaa, IReadOnlyDictionary<string, string> Renderer,
-    string Runtime = OpenXrRuntimes.Default);
+    string Runtime = OpenXrRuntimes.Default, DrivingControls? Driving = null);
 
 // How a session ended: the game's exit code, and why VR did not start when the renderer said so.
 // Crash: a sentence naming the crash dump the renderer wrote into the session's log folder, or null.
@@ -83,11 +83,36 @@ internal static class GameSession
         var laa = request.Vr && request.LargeAddressAware && GameInstall.LaaVariant(hash) is not null;
         // VR antialiasing (-1: the game's own setting): MSAA levels for the session, put back afterwards.
         var msaa = request.Vr && request.Msaa >= 0 ? GameSettings.ReadMultisampling(game) : null;
-        var journal = new SessionJournal(game, DateTime.UtcNow, request.Vr, [new JournalFile(ProxyName, GameInstall.Sha256(proxy))], resolution,
-            laa ? hash : null, msaa);
+        // Driving controls (launcher): ActionMap files for the session, the game's put back afterwards.
+        (Dictionary<string, string> Maps, string Paths, List<string> Notes)? driving = null;
+        try { driving = request.Driving?.SessionFiles(game); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            Note("Driving controls not applied (the game's controls are used): " + error.Message);
+        }
+        var files = new List<JournalFile> { new(ProxyName, GameInstall.Sha256(proxy)) };
+        ReplacedFile? pathsFile = null;
+        var utf8 = new System.Text.UTF8Encoding(false);
+        if (driving is { } d)
+        {
+            foreach (var (name, content) in d.Maps)
+            {
+                if (File.Exists(SessionJournal.CheckRelative(game, name))) throw new IOException($"{name} is already in the game folder: use Restore original files first.");
+                files.Add(new(name, Hash(utf8.GetBytes(content))));
+            }
+            var original = File.ReadAllBytes(SessionJournal.CheckRelative(game, DrivingControls.PathsFile));
+            pathsFile = new(DrivingControls.PathsFile, Convert.ToBase64String(original), Hash(utf8.GetBytes(d.Paths)));
+        }
+        var journal = new SessionJournal(game, DateTime.UtcNow, request.Vr, files, resolution, laa ? hash : null, msaa, pathsFile);
         journal.Save(); // before the files, so a crash in between is still undone
         File.Copy(proxy, target);
         Note($"Placed {ProxyName}.");
+        if (driving is { } controls)
+        {
+            foreach (var (name, content) in controls.Maps) File.WriteAllBytes(SessionJournal.CheckRelative(game, name), utf8.GetBytes(content));
+            File.WriteAllBytes(SessionJournal.CheckRelative(game, DrivingControls.PathsFile), utf8.GetBytes(controls.Paths));
+            foreach (var line in controls.Notes) Note(line);
+        }
         if (msaa is not null)
         {
             try
@@ -159,6 +184,8 @@ internal static class GameSession
             Note("Restored the original files.");
         }
     }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
 
     // The renderer writes DiRT-<pid>.dmp into the session's log folder when DiRT crashes.
     internal static string? CrashNote(string logFolder)
