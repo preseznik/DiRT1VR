@@ -54,7 +54,7 @@ internal sealed class MainForm : Form
     private readonly Dictionary<Control, Label> rowLabels = [];
     private static readonly string[] SimpleSections = ["Game", "VR runtime", "VR view", "Race HUD"];
     private readonly UpdatesPanel updates;
-    private readonly ShortcutBox recenterKey = new(modifiers: true), panelKey = new(modifiers: false), vrKey = new(modifiers: true), fpsKey = new(modifiers: true);
+    private readonly ShortcutBox recenterKey = new(modifiers: true), panelKey = new(modifiers: false), vrKey = new(modifiers: true), fpsKey = new(modifiers: true), shotKey = new(modifiers: true);
     private readonly Label recenterButtonLabel = new() { AutoSize = true, Padding = new Padding(0, 6, 8, 0) };
     private readonly Button recenterButtonSet = new() { Text = "Set…", AutoSize = true };
     private readonly Button recenterButtonClear = new() { Text = "Clear", AutoSize = true };
@@ -176,6 +176,7 @@ internal sealed class MainForm : Form
         Row(controls, "VR settings panel", panelKey, "Opens and closes the in-game VR settings panel (a key without Ctrl, Alt or Shift).");
         Row(controls, "3D / flat screen", vrKey, "Switches the race between 3D and the flat screen.");
         Row(controls, "Frame rate display", fpsKey, "Shows or hides the frame rate in the headset.");
+        Row(controls, "3D screenshot", shotKey, "In the cockpit: both eyes side by side as a PNG in Pictures\\DiRT 1 VR.");
         recenterButtonSet.Click += async (_, _) => await CaptureButton();
         recenterButtonClear.Click += (_, _) => { recenterDevice = null; ShowButton(); };
         Span(controls, keyHelp);
@@ -306,7 +307,7 @@ internal sealed class MainForm : Form
         folder.Items.AddRange([.. found]);
         folder.Text = settings.GameFolder ?? found.FirstOrDefault() ?? "";
         ShowValues();
-        foreach (var box in new[] { recenterKey, panelKey, vrKey, fpsKey }) box.Changed += (_, _) => ShowKeyHelp();
+        foreach (var box in new[] { recenterKey, panelKey, vrKey, fpsKey, shotKey }) box.Changed += (_, _) => ShowKeyHelp();
         foreach (var choice in OpenXrRuntimes.Choices) runtime.Items.Add(OpenXrRuntimes.Label(choice));
         runtime.SelectedIndex = Math.Max(0, Array.IndexOf(OpenXrRuntimes.Choices, settings.Runtime));
         OpenXrRuntimes.OtherManifest = settings.OtherRuntimeManifest;
@@ -490,6 +491,7 @@ internal sealed class MainForm : Form
         panelKey.Value = new Shortcut(settings.PanelKey, 0);
         vrKey.Value = new Shortcut(settings.VrKey, settings.VrMods);
         fpsKey.Value = new Shortcut(settings.FpsKey, settings.FpsMods);
+        shotKey.Value = new Shortcut(settings.ShotKey, settings.ShotMods);
         recenterDevice = !string.IsNullOrEmpty(settings.RecenterDevice) && settings.RecenterButton is >= 1 and <= 32
             ? new DeviceButton(settings.RecenterDevice, settings.RecenterButton) : null;
         ShowButton();
@@ -533,7 +535,7 @@ internal sealed class MainForm : Form
     {
         keyHelp.Text = $"In the game: {panelKey.Value} opens the VR settings panel (seat, race HUD, menu screen; arrows change, Enter saves, " +
                        $"Esc cancels; what it saves shows up here next time). {recenterKey.Value} recentres" +
-                       (recenterDevice is null ? "" : $" (and {recenterDevice})") + $", {fpsKey.Value} shows the frame rate, {vrKey.Value} switches " +
+                       (recenterDevice is null ? "" : $" (and {recenterDevice})") + $", {fpsKey.Value} shows the frame rate, {shotKey.Value} takes a 3D screenshot (Pictures\\DiRT 1 VR), {vrKey.Value} switches " +
                        "the race between 3D and the flat screen. Ctrl + numpad 8/2, 4/6, 9/3 move the seat, and Ctrl + numpad 5 puts it back. " +
                        "Seats are kept per car.";
     }
@@ -584,6 +586,7 @@ internal sealed class MainForm : Form
         settings.PanelKey = panelKey.Value.Key;
         (settings.VrKey, settings.VrMods) = (vrKey.Value.Key, vrKey.Value.Mods);
         (settings.FpsKey, settings.FpsMods) = (fpsKey.Value.Key, fpsKey.Value.Mods);
+        (settings.ShotKey, settings.ShotMods) = (shotKey.Value.Key, shotKey.Value.Mods);
         settings.RecenterDevice = recenterDevice?.Device;
         settings.RecenterButton = recenterDevice?.Button ?? 0;
         settings.Runtime = SelectedRuntime;

@@ -42,6 +42,9 @@ struct Config {
     unsigned vrMods{};        // DIRT1VR_VR_MODS: modifiers held with it, exactly (as the recentre's)
     unsigned fpsKey{};        // DIRT1VR_FPS_KEY: virtual-key code of the frame rate display (default 'F', 0 none)
     unsigned fpsMods{1};      // DIRT1VR_FPS_MODS: its modifiers (default Ctrl)
+    unsigned shotKey{};       // DIRT1VR_SHOT_KEY: virtual-key code of the 3D screenshot (default F12, 0 none)
+    unsigned shotMods{1};     // DIRT1VR_SHOT_MODS: its modifiers (default Ctrl)
+    unsigned shotAfter{};     // DIRT1VR_SHOT_AFTER: a screenshot at this cockpit frame (tests)
     wchar_t recenterDevice[64]{}; // DIRT1VR_RECENTER_BUTTON="<device name>|<button 1..32>": a pad or wheel button recentres too
     unsigned recenterButton{};
     bool levelHorizon{true};

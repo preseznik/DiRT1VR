@@ -81,6 +81,9 @@ Config LoadConfig() {
     c.vrMods = EnvNumber(L"DIRT1VR_VR_MODS", 0) & 7;
     c.fpsKey = EnvNumber(L"DIRT1VR_FPS_KEY", 'F') & 0xFF;
     c.fpsMods = EnvNumber(L"DIRT1VR_FPS_MODS", 1) & 7;
+    c.shotKey = EnvNumber(L"DIRT1VR_SHOT_KEY", VK_F12) & 0xFF;
+    c.shotMods = EnvNumber(L"DIRT1VR_SHOT_MODS", 1) & 7;
+    c.shotAfter = EnvNumber(L"DIRT1VR_SHOT_AFTER", 0);
     {
         wchar_t button[96]{};
         const DWORD length = GetEnvironmentVariableW(L"DIRT1VR_RECENTER_BUTTON", button, DWORD(std::size(button)));

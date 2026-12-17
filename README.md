@@ -64,6 +64,7 @@ with Ctrl, Alt or Shift if you want) and adds a controller or wheel button for r
 | Tab | VR settings panel: seat, race HUD, menu screen (Up/Down choose, Left/Right change, Backspace default, Enter or Tab save, Esc cancel) |
 | F9 | The race in 3D or on the flat screen |
 | Ctrl+F | Frame rate display in the headset |
+| Ctrl+F12 | 3D screenshot in the cockpit: both eyes side by side, `Pictures\DiRT 1 VR\DiRT1VR-<time>.png` |
 | Ctrl + numpad 8/2, 4/6, 9/3 | Seat forward/back, left/right, up/down (in a race); Ctrl + numpad 5 puts it back |
 
 The game's own controls (steering, pedals, camera, menus) are unchanged; the keys the VR panel
@@ -155,6 +156,7 @@ launcher, `artifacts\package\DiRT1VR-<version>.zip` and the Inno Setup 7 install
 | Races start in the cockpit: dashboard or helmet view (`DIRT1VR_START_VIEW`; the race start's lookup of the saved view) | `src/cockpit_start.cpp` (ViewManager::FindView 0x6B7E60) | DiRT2VR cockpit_start |
 | Steady cockpit: the camera's pose in the car averaged over ~1 s, so the game's head/body motion does not move the eyes | `src/stereo.cpp` (SteadyCockpit; player car matrix at car +0x40) | DIRT3VR steady cockpit |
 | Shadows once a frame: the second eye pass skips drawing the cascades (Shadows::DrawCascade 0x41F0A0) and keeps the first eye's maps | `src/stereo.cpp` (HookCascade) | rFactor1VR shadows once |
+| 3D screenshots (Ctrl+F12) | `src/screenshot.cpp`, `src/vr_screen.cpp` (PollShotKey) | DIRT3VR screenshot |
 | Frame rate display (Ctrl+F, launcher option) | `src/perf_display.cpp`, `src/vr_screen.cpp` (PerfLayer) | DiRT2VR performance_display |
 | Game window in VR: the back buffer through a flip-model DXGI swap chain (windowed D3D9On12 Present leaves it black); in 3D the left eye or both eyes drawn into it first | `src/window_present.cpp`, `src/stereo.cpp` (BeforePresent), `src/desktop_mirror.h` | rFactor1VR window_present, desktop_mirror |
 | Seats per car: the player car's id from its data path ("neon:/data/cars/<id>") in the car's resource list | `src/stereo.cpp` (UpdateCarId), `src/vr_screen.cpp` (seats.txt), `launcher/SeatPositions.cs` | DiRT2VR SeatPositions |

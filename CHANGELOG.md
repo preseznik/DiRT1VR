@@ -5,6 +5,8 @@
 - When DiRT crashes, its log gets the crash (where, the registers, the game's call stack) and the
   session's log folder a crash report (DiRT-<process>.dmp, a few tens of MB; the newest 3 are
   kept). The launcher says where it is when the game closes.
+- 3D screenshots: Ctrl+F12 in the cockpit saves both eyes side by side as a PNG in
+  Pictures\DiRT 1 VR (the key can be changed under Controls).
 - Settings profiles (launcher, Profiles): save the VR settings under a name, load, delete, import
   and export them as .json. Simple view (next to Launch): only the game folder, runtime, VR
   resolution, HUD distance and Launch.

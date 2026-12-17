@@ -37,6 +37,8 @@ internal sealed class LauncherSettings
     public int VrKey { get; set; } = 0x78; // F9
     public int VrMods { get; set; }
     public int FpsKey { get; set; } = 0x46; // F
+    public int ShotKey { get; set; } = 0x7B; // F12
+    public int ShotMods { get; set; } = 1;
     public int FpsMods { get; set; } = 1;
     public string? RecenterDevice { get; set; }
     public int RecenterButton { get; set; }
@@ -50,6 +52,7 @@ internal sealed class LauncherSettings
             ["DIRT1VR_PANEL_KEY"] = Number(PanelKey),
             ["DIRT1VR_VR_KEY"] = Number(VrKey), ["DIRT1VR_VR_MODS"] = Number(VrMods),
             ["DIRT1VR_FPS_KEY"] = Number(FpsKey), ["DIRT1VR_FPS_MODS"] = Number(FpsMods),
+            ["DIRT1VR_SHOT_KEY"] = Number(ShotKey), ["DIRT1VR_SHOT_MODS"] = Number(ShotMods),
         };
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
         environment["DIRT1VR_SCREEN_CM"] = string.Create(invariant, $"{ScreenDistanceCm},{ScreenWidthCm},{ScreenHeightCm},{ScreenCurvePercent}");
@@ -106,6 +109,8 @@ internal sealed class LauncherSettings
         VrKey = from.VrKey;
         VrMods = from.VrMods;
         FpsKey = from.FpsKey;
+        ShotKey = from.ShotKey;
+        ShotMods = from.ShotMods;
         FpsMods = from.FpsMods;
         RecenterDevice = from.RecenterDevice;
         RecenterButton = from.RecenterButton;

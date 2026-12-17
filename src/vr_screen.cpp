@@ -28,6 +28,8 @@
 
 using Microsoft::WRL::ComPtr;
 
+namespace dirt1vr::screenshot { bool Take(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, ID3D11Texture2D*) noexcept; }
+
 namespace dirt1vr::vr {
 namespace {
 
@@ -120,6 +122,7 @@ struct State {
     CpuQuad perf{perf::kWidth, perf::kHeight, "frame rate display"};
     XrPosef panelPose{{0, 0, 0, 1}, {0, 0, 0}};
     bool perfShown{}, perfKeyHeld{};
+    bool shotKeyHeld{}, shotRequested{};
     bool flatOnly{}, vrKeyHeld{}; // the VR key switched the race to the flat screen
     LARGE_INTEGER lastWait{};   // when the last xrWaitFrame returned
     double frameMsSum{}, frameMsMax{}, workMsSum{};
@@ -949,6 +952,13 @@ void PollPerfKey() {
     s.perfKeyHeld = held;
 }
 
+// Ctrl+F12 (game window in front): a 3D screenshot of the next cockpit frame.
+void PollShotKey() {
+    const bool held = ShortcutHeld(GetConfig().shotKey, GetConfig().shotMods);
+    if(held && !s.shotKeyHeld) s.shotRequested = true;
+    s.shotKeyHeld = held;
+}
+
 // The frame rate display, fixed to the head: up and to the left, below the edge of the view.
 // Updated twice a second from the frames in between.
 bool PerfLayer(XrCompositionLayerQuad& quad) {
@@ -1046,6 +1056,10 @@ void EndFrame(IDirect3DDevice9* device) {
                 layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hudQuad);
             }
             if(!s.stereoFrames++) Log("VR: first stereo frame submitted%s", hud ? " with the HUD layer" : "");
+            if(s.shotRequested || (GetConfig().shotAfter && s.stereoFrames == GetConfig().shotAfter)) {
+                s.shotRequested = false;
+                screenshot::Take(s.d3d11.Get(), s.context.Get(), s.eyes[0].shared11.Get(), s.eyes[1].shared11.Get());
+            }
             ++s.copied;
         }
     } else if(s.shouldRender && CopyScreen(device)) {
@@ -1140,6 +1154,7 @@ void BeginFrame() {
     PollPanel();
     PollPerfKey();
     PollVrKey();
+    PollShotKey();
 }
 
 } // namespace
