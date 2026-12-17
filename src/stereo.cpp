@@ -729,6 +729,16 @@ template <class T> bool HookSite(const build::Site* site, const char* name, void
 
 double EyePassMs() noexcept { return lastEyePassMs; }
 
+bool EyeFrustum(float& sx, float& sy, float& ox, float& oy) noexcept {
+    if(eye < 0 || eye > 1 || inShadows || GetCurrentThreadId() != drawThread) return false;
+    const vr::Eye& e = eyes[eye];
+    sx = (e.tanRight - e.tanLeft) / 2;
+    sy = (e.tanUp - e.tanDown) / 2;
+    ox = (e.tanRight + e.tanLeft) / 2;
+    oy = (e.tanUp + e.tanDown) / 2;
+    return sx > 0 && sy > 0;
+}
+
 void PlayerCar(char (&id)[16]) noexcept {
     memcpy(id, carId, sizeof id);
     id[15] = 0;

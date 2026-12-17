@@ -21,6 +21,7 @@ extern const unsigned dirt1vr_slot_d3d9_CreateDevice, dirt1vr_slot_dev_Reset, di
 // slots (vtable_slots.c). Present drives the VR frame loop; Reset releases what the VR module
 // owns in D3DPOOL_DEFAULT. A cut-down rFactor1VR d3d9_trace.cpp; per-call tracing comes later,
 // with the analysis of DiRT's renderer.
+namespace dirt1vr::shadow_mask { void HookDevice(IDirect3DDevice9* device) noexcept; }
 #ifdef DIRT1VR_TEST_HOOKS
 namespace dirt1vr::crash_watch { void TestTick() noexcept; }
 namespace dirt1vr::fe_watch { void Tick() noexcept; }
@@ -237,6 +238,7 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
         }
         gameDevice = *out;
         HookDevice(*out);
+        shadow_mask::HookDevice(*out);
     }
     LogFlush();
     return hr;

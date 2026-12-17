@@ -198,10 +198,10 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
 9. 0.1.6 (done): telemetry settings, pad rumble strength, repeatable end-to-end races
    (`--launch --set`). Next: direct stage start, driving controls.
 
-Known issue: in the helmet view the steering wheel rim is missing in the left eye (dashboard view,
-the default, is fine). It follows the eye's projection: with the eyes' projections swapped it is
-the right eye, with both made symmetric at the widest it is both, and the eye position does not
-matter. The CPU reads the camera the same way in both eyes and both eyes make the same draw calls
-with the same buffers, shaders, states and bone constants, only the camera matrices differ
-(test-build tool: `DIRT1VR_CAMERA_WATCH=<frame>`, `src/camera_watch.cpp`; `DIRT1VR_EYE_TEST=1|2|3`).
-So it is hidden on the GPU; a frame capture of the left eye's pass should show by which draw.
+Fixed (helmet view, steering wheel rim black in the left eye): the sun's shadows are drawn as a
+screen-space mask that rebuilds each pixel's position with a centred field of view (`screenProj`);
+an eye's is off-centre, so the mask was shifted sideways and put the rim in shadow. In the eye
+passes the two shaders that use it get the eye's field of view (`src/shadow_mask.cpp`;
+`DIRT1VR_SHADOW_MASK_FIX=0` turns it off for comparison). Found with an apitrace capture: in the test
+build, `DIRT1VR_APITRACE=<apitrace's 32-bit wrappers\d3d9.dll>` with `TRACE_FILE=<file>` puts apitrace
+between the game and the mod's D3D9On12 device.

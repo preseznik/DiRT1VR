@@ -17,3 +17,6 @@ const unsigned dirt1vr_slot_dev_DrawIndexedPrimitive = SLOT(IDirect3DDevice9, Dr
 const unsigned dirt1vr_slot_dev_DrawPrimitive = SLOT(IDirect3DDevice9, DrawPrimitive);
 const unsigned dirt1vr_slot_dev_DrawPrimitiveUP = SLOT(IDirect3DDevice9, DrawPrimitiveUP);
 const unsigned dirt1vr_slot_dev_DrawIndexedPrimitiveUP = SLOT(IDirect3DDevice9, DrawIndexedPrimitiveUP);
+const unsigned dirt1vr_slot_dev_CreatePixelShader = SLOT(IDirect3DDevice9, CreatePixelShader);
+const unsigned dirt1vr_slot_dev_SetPixelShader = SLOT(IDirect3DDevice9, SetPixelShader);
+const unsigned dirt1vr_slot_dev_SetPixelShaderConstantF = SLOT(IDirect3DDevice9, SetPixelShaderConstantF);

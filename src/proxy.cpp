@@ -142,6 +142,43 @@ static void OnGameCodeReady() {
     LogFlush();
 }
 
+#ifdef DIRT1VR_TEST_HOOKS
+// Test only: DIRT1VR_APITRACE=<apitrace's 32-bit wrappers\d3d9.dll> puts apitrace between the game
+// and the device (TRACE_FILE names the trace). apitrace's Direct3DCreate9 calls Windows'
+// Direct3DCreate9, which is hooked for that one call to hand it the D3D9On12 object made above,
+// so the game's calls are traced and the mod's VR work below them goes on as usual.
+static IDirect3D9* traceInner{};
+using Create9Fn = IDirect3D9*(WINAPI*)(UINT);
+static Create9Fn realCreate9ForTrace{};
+static IDirect3D9* WINAPI HookCreate9ForTrace(UINT sdkVersion) {
+    if(IDirect3D9* inner = std::exchange(traceInner, nullptr)) return inner;
+    return realCreate9ForTrace(sdkVersion);
+}
+static IDirect3D9* TraceWrap(IDirect3D9* d3d, UINT sdkVersion) {
+    wchar_t path[MAX_PATH]{};
+    if(!d3d || !GetEnvironmentVariableW(L"DIRT1VR_APITRACE", path, MAX_PATH)) return d3d;
+    const HMODULE wrapper = LoadLibraryW(path);
+    const auto wrapperCreate = wrapper ? reinterpret_cast<Create9Fn>(GetProcAddress(wrapper, "Direct3DCreate9")) : nullptr;
+    void* target = reinterpret_cast<void*>(RealProc("Direct3DCreate9"));
+    MH_Initialize();
+    static const bool hooked = MH_CreateHook(target, reinterpret_cast<void*>(&HookCreate9ForTrace), reinterpret_cast<void**>(&realCreate9ForTrace)) == MH_OK;
+    if(!wrapperCreate || !hooked || MH_EnableHook(target) != MH_OK) {
+        dirt1vr::Log("apitrace: could not load or hook (%p); not traced", static_cast<void*>(wrapper));
+        return d3d;
+    }
+    traceInner = d3d;
+    IDirect3D9* traced = wrapperCreate(sdkVersion);
+    MH_DisableHook(target);
+    if(!traced || traceInner) { // not taken: keep the untraced object
+        traceInner = nullptr;
+        dirt1vr::Log("apitrace: the wrapper did not take the device; not traced");
+        return d3d;
+    }
+    dirt1vr::Log("apitrace: tracing the game's D3D9 calls (%p over %p)", static_cast<void*>(traced), static_cast<void*>(d3d));
+    return traced;
+}
+#endif
+
 extern "C" IDirect3D9* WINAPI ProxyDirect3DCreate9(UINT sdkVersion) {
     using namespace dirt1vr;
     using Create9 = IDirect3D9*(WINAPI*)(UINT);
@@ -173,7 +210,11 @@ extern "C" IDirect3D9* WINAPI ProxyDirect3DCreate9(UINT sdkVersion) {
         d3d = reinterpret_cast<Create9>(RealProc("Direct3DCreate9"))(sdkVersion);
         Log("Direct3DCreate9(sdk %u) -> %p", sdkVersion, static_cast<void*>(d3d));
     }
-    return ObserveDirect3D(d3d, config.on12);
+    d3d = ObserveDirect3D(d3d, config.on12);
+#ifdef DIRT1VR_TEST_HOOKS
+    d3d = TraceWrap(d3d, sdkVersion);
+#endif
+    return d3d;
 }
 
 extern "C" BOOL __cdecl DIRT1VRGetStatus(DIRT1VRStatus* status, UINT size) {

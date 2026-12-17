@@ -27,9 +27,11 @@
 - `DiRT1VR.exe --launch` takes `--set <Setting>=<value>` (a launcher setting for that session
   only). The end-to-end test uses it to reach the same race every time (intro on, a chosen
   cockpit view) without touching the player's settings.
-- Helmet view, left eye's steering wheel (still open): the driver's hands are in the same place in
-  both eyes; only the wheel rim is missing, and it follows the eye's projection (see the README's
-  known issue). Test-build tools for it and for the direct stage start's menus.
+- Helmet view: the steering wheel rim is no longer black (invisible) in the left eye. The game's
+  screen-space sun shadow mask rebuilt positions with a centred field of view; each eye now gets
+  its own, so cockpit shadows sit in the same place in both eyes (they were shifted sideways in
+  both, most in the left). Found with an apitrace capture of car "sil" on xr-sim. Test-build tools
+  for it (`DIRT1VR_APITRACE`) and for the direct stage start's menus.
 
 ## 0.1.5
 
