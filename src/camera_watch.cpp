@@ -270,6 +270,8 @@ void Report() noexcept {
                                       a.plane[3], b.plane[0], b.plane[1], b.plane[2], b.plane[3]);
                 if(used) Log("  state differs: eye0 #%u eye1 #%u vs %p prims %u: %s", j, i, b.vs, b.primitives, what);
                 if(a.state[0]) Log("  clip planes on: eye0 #%u mask %lx vs %p prims %u", j, a.state[0], b.vs, b.primitives);
+                if(a.state[1]) Log("  scissor on: eye0 #%u vs %p prims %u rect %ld,%ld-%ld,%ld viewport %lu,%lu %lux%lu", j, b.vs, b.primitives, a.scissor.left,
+                                   a.scissor.top, a.scissor.right, a.scissor.bottom, a.viewport.X, a.viewport.Y, a.viewport.Width, a.viewport.Height);
             }
             ++j;
         }
