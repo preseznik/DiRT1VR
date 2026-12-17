@@ -21,6 +21,7 @@ namespace dirt1vr::input { bool Install() noexcept; }
 namespace dirt1vr::cockpit_start { void Install() noexcept; }
 namespace dirt1vr::crash_watch { void Install() noexcept; }
 namespace dirt1vr::startup_movies { void Install() noexcept; }
+namespace dirt1vr::pad_rumble { void Install() noexcept; }
 
 static HMODULE RealModule() {
     // Resolved by absolute path only, never from the game folder, outside the loader lock.
@@ -131,6 +132,7 @@ static void OnGameCodeReady() {
     window_pause::Install();
     cockpit_start::Install();
     startup_movies::Install();
+    pad_rumble::Install();
     eye_resolution::Install();
     stereo::Install();
     LogFlush();

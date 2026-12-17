@@ -8,6 +8,7 @@ internal sealed class MainForm : Form
     private readonly Label build = new() { AutoSize = true, Padding = new Padding(0, 4, 0, 4) };
     private readonly ValueSlider eyePercent = new(50, 150, 5, "%");
     private readonly ValueSlider fovPercent = new(70, 100, 5, "%");
+    private readonly ValueSlider rumblePercent = new(100, 400, 25, "%");
     private readonly ComboBox msaa = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "The game's setting", "Off", "2x", "4x" } };
     private readonly Label eyeSize = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
     private readonly ValueSlider screenDistance = new(50, 1000, 10, "cm");
@@ -175,6 +176,7 @@ internal sealed class MainForm : Form
 
         // Controls
         var controls = Table();
+        Row(controls, "Controller rumble", rumblePercent, "How strong an Xbox controller's rumble is: 100 % is the game's own, which is weak on a controller. More makes weak rumble stronger; full rumble stays full.");
         Span(controls, levelHorizon, "Recentring turns the view to where you look but keeps the horizon level. Off: it also takes your head's tilt.");
         Row(controls, "Recentre", recenterKey, "Recentres the cockpit (or the menu screen). Click, then press the key with Ctrl, Alt or Shift if you want.");
         var button = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0), WrapContents = true };
@@ -490,6 +492,7 @@ internal sealed class MainForm : Form
     {
         eyePercent.Value = settings.EyePercent;
         fovPercent.Value = Math.Clamp(settings.FovPercent, 70, 100);
+        rumblePercent.Value = Math.Clamp(settings.RumblePercent, 100, 400);
         msaa.SelectedIndex = settings.Msaa switch { < 0 => 0, 0 or 1 => 1, 2 => 2, _ => 3 };
         eyeSize.Text = EyeSizeNote();
         ShowPlacement();
@@ -579,6 +582,7 @@ internal sealed class MainForm : Form
         settings.GameFolder = folder.Text.Trim();
         settings.EyePercent = eyePercent.Value;
         settings.FovPercent = fovPercent.Value;
+        settings.RumblePercent = rumblePercent.Value;
         settings.Msaa = msaa.SelectedIndex switch { 0 => -1, 1 => 0, 2 => 2, _ => 4 };
         settings.ScreenDistanceCm = screenDistance.Value;
         settings.ScreenWidthCm = screenWidth.Value;

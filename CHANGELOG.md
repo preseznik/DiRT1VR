@@ -2,6 +2,8 @@
 
 ## 0.1.6 (in progress)
 
+- Controller rumble strength (launcher, Controls): 100-400 % of the game's own rumble, which is
+  weak on an Xbox controller; weak rumble gets stronger, full stays full. In VR and on the monitor.
 - Telemetry (launcher): turns on DiRT's own UDP telemetry for motion rigs and dashboards (SimHub)
   and sets its address, port and detail; the game has no menu for it. It is the game's setting
   (`<motion>` in hardware_settings_config.xml), kept between sessions, in VR and on the monitor.

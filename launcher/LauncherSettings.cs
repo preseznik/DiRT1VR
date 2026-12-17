@@ -15,6 +15,8 @@ internal sealed class LauncherSettings
     public int Msaa { get; set; } = -1;
     // Field of view, percent of the headset's (70..100): less is drawn at the edges, faster.
     public int FovPercent { get; set; } = 100;
+    // Controller rumble strength, percent of the game's own (100..400).
+    public int RumblePercent { get; set; } = 100;
     // Names of implicit OpenXR API layers turned off for DiRT (by their DISABLE_ variable).
     public List<string> DisabledLayers { get; set; } = [];
     public int HudDistanceCm { get; set; } = 200;
@@ -60,6 +62,7 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "head-cam" ? "head-cam" : "dashboard";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
+        environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
         foreach (var (name, value) in VrApiLayers.Environment(DisabledLayers)) environment[name] = value;
         if (!string.IsNullOrEmpty(RecenterDevice) && RecenterButton is >= 1 and <= 32)
             environment["DIRT1VR_RECENTER_BUTTON"] = $"{RecenterDevice}|{Number(RecenterButton)}";
@@ -92,6 +95,7 @@ internal sealed class LauncherSettings
         ScreenFollow = from.ScreenFollow;
         Msaa = from.Msaa;
         FovPercent = from.FovPercent;
+        RumblePercent = from.RumblePercent;
         HudDistanceCm = from.HudDistanceCm;
         HudWidthCm = from.HudWidthCm;
         HudHeightCm = from.HudHeightCm;

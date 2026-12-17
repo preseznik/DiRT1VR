@@ -84,7 +84,7 @@ game folder, VR runtime, VR resolution and HUD distance.
 | Race HUD | Distance, width, height |
 | Menu screen | Distance, width, height, curve, turns after you |
 | Seat positions | The seat per car (reset one or all) |
-| Controls | Recentre, settings panel, 3D / flat, frame rate keys, recentre button |
+| Controls | Controller rumble strength (100-400 % of the game's own), recentre, settings panel, 3D / flat, frame rate and 3D screenshot keys, recentre button |
 | Telemetry | DiRT's own UDP telemetry for motion rigs and dashboards (SimHub): on/off, address, port, detail (extradata; 3 is the full 148-byte packet). Written into the game's `hardware_settings_config.xml` (`<motion>`) at launch, kept there |
 | Profiles | Named sets of the VR settings (Save, Load, Delete; Import/Export as .json), e.g. one per headset; not the game folder, runtime or OpenXR add-ons |
 | Logs | Diagnostic logging, Open logs |
