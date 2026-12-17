@@ -2,6 +2,11 @@
 
 ## 0.1.5 (in progress)
 
+- When DiRT crashes, its log gets the crash (where, the registers, the game's call stack) and the
+  session's log folder a crash report (DiRT-<process>.dmp, a few tens of MB; the newest 3 are
+  kept). The launcher says where it is when the game closes.
+- tools\publish-release.ps1 makes the GitHub release from a verified package (a dry run unless
+  -Publish; -Experimental makes a pre-release).
 - Races start in the dashboard view by default (launcher: VR view → Cockpit view; Helmet is still
   there). In the helmet view the left eye of a headset with a wide outer view (Quest: left tangent
   -1.38) can miss the steering wheel and show the driver's arms in another pose; the dashboard

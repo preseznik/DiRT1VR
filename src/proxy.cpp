@@ -19,6 +19,7 @@ namespace dirt1vr::window_pause { void Install() noexcept; }
 namespace dirt1vr::eye_resolution { void Install() noexcept; }
 namespace dirt1vr::input { bool Install() noexcept; }
 namespace dirt1vr::cockpit_start { void Install() noexcept; }
+namespace dirt1vr::crash_watch { void Install() noexcept; }
 
 static HMODULE RealModule() {
     // Resolved by absolute path only, never from the game folder, outside the loader lock.
@@ -107,6 +108,7 @@ static void OnGameCodeReady() {
     AddVectoredExceptionHandler(0, &LogAccessViolation);
     const MH_STATUS status = MH_Initialize();
     if(status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED) Log("MinHook init failed: %d", status);
+    if(host.isGame) crash_watch::Install();
     if(config.vr) {
         void* target = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
         MH_STATUS hook = MH_CreateHook(target, reinterpret_cast<void*>(&HookExitProcess), reinterpret_cast<void**>(&realExitProcess));

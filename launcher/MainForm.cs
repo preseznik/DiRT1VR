@@ -569,7 +569,8 @@ internal sealed class MainForm : Form
             var request = new SessionRequest(settings.GameFolder ?? "", vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
                 settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, settings.RendererEnvironment(), settings.Runtime);
             var result = await GameSession.RunAsync(request, progress);
-            status.Text = result.VrProblem is { } problem ? problem + " The original files are back." : "Finished. The original files are back.";
+            status.Text = (result.VrProblem is { } problem ? problem + " " : "") + (result.Crash is { } crash ? crash + " " : "")
+                + (result.VrProblem is null && result.Crash is null ? "Finished. " : "") + "The original files are back.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

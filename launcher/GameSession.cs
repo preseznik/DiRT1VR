@@ -7,7 +7,8 @@ internal sealed record SessionRequest(string Game, bool Vr, int EyePercent, int 
     string Runtime = OpenXrRuntimes.Default);
 
 // How a session ended: the game's exit code, and why VR did not start when the renderer said so.
-internal sealed record SessionResult(int ExitCode, string? VrProblem);
+// Crash: a sentence naming the crash dump the renderer wrote into the session's log folder, or null.
+internal sealed record SessionResult(int ExitCode, string? VrProblem, string? Crash = null);
 
 // One play session: put the renderer into the game folder, start DiRT.exe with the renderer's
 // settings in its environment, wait for it to close, and take the renderer out again.
@@ -52,7 +53,7 @@ internal static class GameSession
         using var log = new StreamWriter(Path.Combine(logFolder, "launcher.log")) { AutoFlush = true };
         void Note(string text) => log.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {text}");
         Note($"DiRT 1 VR {typeof(GameSession).Assembly.GetName().Version}, session for {game}, {(request.Vr ? "VR" : "desktop")}");
-        if (pruned.Count > 0) Note($"Removed {pruned.Count} old session log folder(s): {string.Join(", ", pruned)}");
+        if (pruned.Count > 0) Note($"Removed {pruned.Count} old session log folder(s) and crash dumps: {string.Join(", ", pruned)}");
 
         if (Recover(game, out var leftovers))
         {
@@ -141,7 +142,9 @@ internal static class GameSession
             Note($"DiRT exited with code {process.ExitCode}.");
             var problem = request.Vr ? VrProblem(Path.Combine(logFolder, "proxy.log"), request.Runtime, request.Renderer) : null;
             if (problem is not null) Note(problem);
-            return new SessionResult(process.ExitCode, problem);
+            var crash = CrashNote(logFolder);
+            if (crash is not null) Note(crash);
+            return new SessionResult(process.ExitCode, problem, crash);
         }
         finally
         {
@@ -153,6 +156,14 @@ internal static class GameSession
             if (kept.Count == 0) SessionJournal.Delete(game);
             Note("Restored the original files.");
         }
+    }
+
+    // The renderer writes DiRT-<pid>.dmp into the session's log folder when DiRT crashes.
+    internal static string? CrashNote(string logFolder)
+    {
+        var dump = Directory.Exists(logFolder) ? Directory.GetFiles(logFolder, "DiRT-*.dmp").FirstOrDefault() : null;
+        return dump is null ? null
+            : $"DiRT crashed. A crash report is in {dump} (with proxy.log beside it); attach both when you report the problem.";
     }
 
     // The renderer logs "VR disabled: <why>" when OpenXR did not start; the game then ran on the

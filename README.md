@@ -94,6 +94,9 @@ The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has
   **VR runtime**. The runtime must have a 32-bit (x86) OpenXR manifest.
 - **VR starts but crashes or the picture is wrong.** Turn off the OpenXR add-ons listed under
   **VR runtime** for DiRT (⚠ marks ones known to cause trouble), then launch again.
+- **DiRT crashed.** The launcher names the crash report it left in the session's log folder
+  (`%LOCALAPPDATA%\DiRT1VR\logs\<time>-vr\DiRT-<process>.dmp`, with `proxy.log` beside it):
+  attach both when you report the problem. The newest 3 reports are kept.
 - **"Another d3d9.dll is in the game folder".** Another mod (ReShade, an FPS limiter, a wrapper)
   uses the same file. Move it out while you play in VR; the launcher never overwrites it.
 - **"This DiRT.exe is not a build DiRT 1 VR knows".** VR needs DiRT 1.2.0.0 with patch 1.21 (the SHA-256 above).

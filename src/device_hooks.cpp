@@ -21,6 +21,10 @@ extern const unsigned dirt1vr_slot_d3d9_CreateDevice, dirt1vr_slot_dev_Reset, di
 // slots (vtable_slots.c). Present drives the VR frame loop; Reset releases what the VR module
 // owns in D3DPOOL_DEFAULT. A cut-down rFactor1VR d3d9_trace.cpp; per-call tracing comes later,
 // with the analysis of DiRT's renderer.
+#ifdef DIRT1VR_TEST_HOOKS
+namespace dirt1vr::crash_watch { void TestTick() noexcept; }
+#endif
+
 namespace dirt1vr {
 namespace {
 
@@ -158,6 +162,9 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, c
         if(HANDLE watch = CreateThread(nullptr, 0, &StallWatch, nullptr, 0, nullptr)) CloseHandle(watch);
     }
     presentPhase = 1;
+#ifdef DIRT1VR_TEST_HOOKS
+    crash_watch::TestTick();
+#endif
     probe::OnPresent(device);
     stereo::BeforePresent(device);
     vr::OnPresent(device);

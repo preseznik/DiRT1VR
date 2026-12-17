@@ -58,7 +58,7 @@ internal static class Program
             var request = new SessionRequest(game, vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
                 settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit, settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, settings.RendererEnvironment(), runtime);
             var result = GameSession.RunAsync(request, new Progress<string>()).GetAwaiter().GetResult();
-            return result.VrProblem is null ? result.ExitCode : 2;
+            return result.VrProblem is not null ? 2 : result.Crash is not null ? 4 : result.ExitCode;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

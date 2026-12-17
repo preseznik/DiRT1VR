@@ -4,7 +4,7 @@ namespace DiRT1VR;
 // removed. The newest 5 always stay; older ones stay for 30 days, at most 20 folders in all.
 internal static class LogCleanup
 {
-    public const int KeepNewest = 5, KeepAtMost = 20;
+    public const int KeepNewest = 5, KeepAtMost = 20, KeepDumps = 3;
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
 
     // The folders removed (for the session log).
@@ -24,6 +24,17 @@ internal static class LogCleanup
             {
                 folder.Delete(recursive: true);
                 removed.Add(folder.Name);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+        // Crash dumps are large: only the newest KeepDumps stay, in whichever folders are left.
+        foreach (var dump in sessions.Where(folder => folder.Exists).SelectMany(folder => folder.GetFiles("*.dmp"))
+                     .OrderByDescending(file => file.LastWriteTimeUtc).Skip(KeepDumps))
+        {
+            try
+            {
+                dump.Delete();
+                removed.Add($"{dump.Directory?.Name}\\{dump.Name}");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
