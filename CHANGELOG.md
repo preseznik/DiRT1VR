@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8
 
 - The launcher is now a WPF window (the same five pages, footer and Simple view; sharper on high-DPI
   screens, follows Windows high contrast). The WinForms launcher stays as **Classic**: Setup →

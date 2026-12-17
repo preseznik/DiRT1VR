@@ -15,7 +15,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The manifest declares per-monitor DPI v2 for WPF; WinForms is told the same in code. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
-    <Version>0.1.7</Version>
+    <Version>0.1.8</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>

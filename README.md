@@ -202,6 +202,8 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
    (`--launch --set`).
 10. 0.1.7 (done): direct stage start, driving controls, new launcher look and pages, the helmet
    view's steering wheel in both eyes (per-eye shadow mask), helmet view default again.
+11. 0.1.8 (done): WPF launcher (Modern) as the default, the WinForms one kept as Classic
+   (Setup → Launcher → Look, `--classic` / `--modern`); shared launcher core; smaller single file.
 
 Fixed (helmet view, steering wheel rim black in the left eye): the sun's shadows are drawn as a
 screen-space mask that rebuilds each pixel's position with a centred field of view (`screenProj`);
