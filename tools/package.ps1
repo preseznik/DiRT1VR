@@ -51,3 +51,7 @@ foreach ($file in $zip, $setup) {
 Set-Content -LiteralPath (Join-Path $OutDir "SHA256SUMS-$version.txt") -Value $sums -Encoding ascii
 & (Join-Path $PSScriptRoot 'verify-package.ps1') -OutDir $OutDir
 if ($LASTEXITCODE) { throw 'Package verification failed.' }
+# Install it (its own app id, a temporary folder): every staged file must be installed, and the
+# installed launcher's Driving controls dialog must load the controller capture.
+& (Join-Path $PSScriptRoot 'install-check.ps1') -Stage $stage -Version $version -InnoCompiler $InnoCompiler
+if ($LASTEXITCODE) { throw 'Installed-build check failed.' }

@@ -11,13 +11,20 @@ internal static class LauncherApp
 
     public static void Run()
     {
+        var app = Create();
+        var window = new MainWindow();
+        window.ContentRendered += (_, _) => Shown = true;
+        app.Run(window);
+    }
+
+    // The application with the theme (and high contrast followed), before its first window.
+    public static Application Create()
+    {
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/DiRT1VR;component/Wpf/Theme.xaml") });
         ApplyContrast(app);
         SystemParameters.StaticPropertyChanged += (_, e) => { if (e.PropertyName == nameof(SystemParameters.HighContrast)) ApplyContrast(app); };
-        var window = new MainWindow();
-        window.ContentRendered += (_, _) => Shown = true;
-        app.Run(window);
+        return app;
     }
 
     // High contrast: the theme's colour names get the system's colours (the styles use them

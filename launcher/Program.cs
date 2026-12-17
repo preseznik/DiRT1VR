@@ -25,6 +25,10 @@ internal static class Program
         // DiRT1VR.exe --driving-preview <game> <driving.json> <folder>: writes the ActionMap files a
         // session would put into the game (for checking them); the game folder is only read.
         if (args.Length == 4 && args[0] == "--driving-preview") return DrivingPreview(args[1], args[2], args[3]);
+        // DiRT1VR.exe --driving-dialog <file> [classic]: opens the Driving controls dialog (the Modern
+        // or Classic one) as it opens from the launcher, writes the devices it lists and its status
+        // line into <file>, and closes it without saving (tests of an installed launcher).
+        if (args.Length is 2 or 3 && args[0] == "--driving-dialog") return DrivingDialog(args[1], args.Length == 3 && args[2] == "classic");
         // The window: the WPF launcher, or the WinForms one (Classic) when chosen. Both run the same Core.
         // If the WPF window cannot open (a broken graphics stack, a theme error), the Classic one
         // opens instead, and the reason is kept in the logs folder.
@@ -48,6 +52,31 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         System.Windows.Forms.Application.Run(new MainForm());
         return 0;
+    }
+
+    private static int DrivingDialog(string file, bool classic)
+    {
+        IEnumerable<string>? report = null;
+        if (classic)
+        {
+            ApplicationConfiguration.Initialize();
+            using var form = new DrivingControlsForm(new DrivingControls());
+            var timer = new System.Windows.Forms.Timer { Interval = 2000 };
+            timer.Tick += (_, _) => { timer.Stop(); report = form.Report().ToList(); form.Close(); };
+            form.Shown += (_, _) => timer.Start();
+            System.Windows.Forms.Application.Run(form);
+        }
+        else
+        {
+            var app = Wpf.LauncherApp.Create();
+            var window = new Wpf.DrivingWindow(new DrivingControls()) { WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen };
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            timer.Tick += (_, _) => { timer.Stop(); report = window.Report().ToList(); window.Close(); };
+            window.ContentRendered += (_, _) => timer.Start();
+            app.Run(window);
+        }
+        File.WriteAllLines(file, report ?? ["status: the dialog did not open"]);
+        return report is null ? 1 : 0;
     }
 
     // DiRT1VR.exe --launch [--flat] [--game <folder>] [--runtime Default|VDXR|SteamVR|Oculus|Other]

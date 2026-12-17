@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3
+
+- Fixed: with the installed launcher (Setup), the Driving controls dialog could not read
+  controllers ("Controller capture is not installed"): Setup left out the launcher's controller
+  capture, driving_input.dll (the zip had it). Setup now installs every file of the package, and
+  the package check installs Setup into a test folder, compares it file by file with the package
+  and opens the installed launcher's Driving controls dialog (both looks), which must read
+  controllers.
+
 ## 0.2.2
 
 - Opponent cars no longer disappear beside or behind you, nor change detail as you turn your head.

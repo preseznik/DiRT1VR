@@ -108,6 +108,10 @@ internal sealed class DrivingControlsForm : Form
 
     public DrivingControls Result => controls;
 
+    // What the dialog shows now (its "Bind with" list and status line), for --driving-dialog.
+    public IEnumerable<string> Report() =>
+        device.Items.Cast<object>().Select(item => "device: " + item).Append("status: " + status.Text);
+
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);

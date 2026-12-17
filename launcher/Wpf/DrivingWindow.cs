@@ -176,6 +176,10 @@ internal sealed class DrivingWindow : LauncherWindow
         ShowBindings(problem);
     }
 
+    // What the dialog shows now (its "Bind with" list and status line), for --driving-dialog.
+    public IEnumerable<string> Report() =>
+        device.Items.Cast<object>().Select(item => "device: " + item).Append("status: " + status.Text);
+
     // The "Bind with" list, choosing the device with this id (or the keyboard).
     private void FillDevices(string? select)
     {

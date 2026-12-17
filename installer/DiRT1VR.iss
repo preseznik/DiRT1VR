@@ -8,8 +8,15 @@
   #error PackageVersion must be supplied by tools/package.ps1
 #endif
 [Setup]
+#ifdef TestInstall
+; The package check's own install (a temporary folder): another app id and name, so it never
+; touches the player's installed DiRT 1 VR or its uninstall entry.
+AppId={{5E0B7C55-3D7A-4A55-9B63-2C1D01A6E1F5}
+AppName=DiRT 1 VR package check
+#else
 AppId={{5E0B7C55-3D7A-4A55-9B63-2C1D01A6E1F4}
 AppName=DiRT 1 VR
+#endif
 AppVersion={#PackageVersion}
 AppPublisher=preseznik
 AppPublisherURL=https://github.com/preseznik/DiRT1VR
@@ -30,18 +37,19 @@ SetupLogging=yes
 UninstallDisplayIcon={app}\DiRT1VR.exe
 
 [Files]
-Source: "{#Stage}\DiRT1VR.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\renderer\d3d9.dll"; DestDir: "{app}\renderer"; Flags: ignoreversion
-Source: "{#Stage}\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+; Everything tools/package.ps1 staged (the launcher, its 64-bit controller capture driving_input.dll,
+; the renderer, docs, licences): the package check installs Setup into a folder and compares it
+; with the stage, so a file the launcher needs cannot be left out again.
+Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
+#ifndef TestInstall
 [Icons]
 Name: "{autoprograms}\DiRT 1 VR"; Filename: "{app}\DiRT1VR.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\DiRT 1 VR"; Filename: "{app}\DiRT1VR.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+#endif
 
 [Run]
 Filename: "{app}\DiRT1VR.exe"; Description: "Open DiRT 1 VR"; Flags: nowait postinstall skipifsilent
