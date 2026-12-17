@@ -48,6 +48,13 @@ internal sealed class MainForm : Form
     private readonly Button profileDelete = new() { Text = "Delete", AutoSize = true };
     private readonly Button profileImport = new() { Text = "Import…", AutoSize = true };
     private readonly Button profileExport = new() { Text = "Export…", AutoSize = true };
+    private readonly CheckBox telemetryOn = new() { Text = "Send telemetry (UDP) for motion rigs and dashboards", AutoSize = true };
+    private readonly TextBox telemetryIp = new() { Width = 160 };
+    private readonly NumericUpDown telemetryPort = new() { Minimum = 1, Maximum = 65535, Width = 90 };
+    private readonly ComboBox telemetryData = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300,
+        Items = { "0: basic", "1: more", "2: more still", "3: full (SimHub and most tools)" } };
+    private readonly Label telemetryNote = new() { AutoSize = true };
+    private GameTelemetry? telemetryRead; // what the game's file held when it was read
     private readonly CheckBox simpleView = new() { Text = "Simple view", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 7, 3, 3) };
     // What the simple view keeps: these controls (and their row labels), in these sections.
     private readonly HashSet<Control> simpleControls = [];
@@ -189,6 +196,15 @@ internal sealed class MainForm : Form
         Tip(openLogs, "Opens the newest session's log folder (launcher.log and proxy.log).");
         openLogs.Click += (_, _) => OpenLogs();
 
+        // Telemetry
+        var telemetryTable = Table();
+        Span(telemetryTable, telemetryOn, "DiRT's own telemetry output (Codemasters \"motion\" UDP), which the game has no menu for. Kept in the game's settings, in VR and on the monitor.");
+        Row(telemetryTable, "Address", telemetryIp, "Where the packets go: 127.0.0.1 for a program on this PC (SimHub), or another PC's address.");
+        Row(telemetryTable, "Port", telemetryPort, "SimHub and most tools listen on 20777.");
+        Row(telemetryTable, "Detail", telemetryData, "How much each packet holds (the game's extradata). Most tools want 3.");
+        Span(telemetryTable, telemetryNote);
+        telemetryOn.CheckedChanged += (_, _) => { if (telemetryOn.Checked && telemetryData.SelectedIndex == 0) telemetryData.SelectedIndex = 3; };
+
         // Profiles
         var profileTable = Table();
         Row(profileTable, "Profile", profiles, "Type a name and Save to keep the VR settings above under it; pick one and Load to use it again.");
@@ -224,7 +240,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Profiles", profileTable), ("Logs", logs), ("Updates", updates),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -702,12 +718,53 @@ internal sealed class MainForm : Form
         launchFlat.Enabled = game0;
         restore.Enabled = game0 && GameSession.Pending(game);
         if (restore.Enabled) status.Text = "An earlier session did not finish. Click Restore original files, or launch again (it restores first).";
+        ShowTelemetry();
+    }
+
+    // The game's telemetry setting, shown as the file has it (read when the game folder is checked).
+    private void ShowTelemetry()
+    {
+        var game = folder.Text.Trim();
+        telemetryRead = GameInstall.LooksLikeGame(game) ? GameSettings.ReadTelemetry(game) : null;
+        var t = telemetryRead ?? new GameTelemetry(false, "127.0.0.1", 20777, 1, 3);
+        telemetryOn.Checked = t.Enabled;
+        telemetryIp.Text = t.Ip;
+        telemetryPort.Value = Math.Clamp(t.Port, 1, 65535);
+        telemetryData.SelectedIndex = Math.Clamp(t.ExtraData, 0, 3);
+        foreach (var control in new Control[] { telemetryOn, telemetryIp, telemetryPort, telemetryData }) control.Enabled = telemetryRead is not null;
+        telemetryNote.Text = telemetryRead is null
+            ? "The game's hardware settings (hardwaresettings\\hardware_settings_config.xml) have no telemetry setting yet: start the game once."
+            : "Saved into the game's own settings when you launch.";
+    }
+
+    // Writes the telemetry choice into the game's settings when it changed. A note for the status, or null.
+    private string? ApplyTelemetry()
+    {
+        if (telemetryRead is null) return null;
+        var wanted = telemetryRead with
+        {
+            Enabled = telemetryOn.Checked, Ip = telemetryIp.Text.Trim(), Port = (int)telemetryPort.Value, ExtraData = Math.Max(0, telemetryData.SelectedIndex),
+        };
+        if (wanted == telemetryRead) return null;
+        if (!wanted.Valid) return $"Telemetry not changed: \"{wanted.Ip}\" is not an IPv4 address.";
+        try
+        {
+            if (!GameSettings.WriteTelemetry(folder.Text.Trim(), wanted)) return "Telemetry not changed: the game's settings file has no telemetry setting.";
+            telemetryRead = wanted;
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "Telemetry not changed: " + error.Message; }
     }
 
     private async Task Launch(bool vr)
     {
         Collect();
         settings.Save();
+        if (ApplyTelemetry() is { } telemetryProblem)
+        {
+            status.Text = telemetryProblem;
+            return;
+        }
         launchVr.Enabled = launchFlat.Enabled = restore.Enabled = false;
         var progress = new Progress<string>(text => status.Text = text);
         try

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 (in progress)
+
+- Telemetry (launcher): turns on DiRT's own UDP telemetry for motion rigs and dashboards (SimHub)
+  and sets its address, port and detail; the game has no menu for it. It is the game's setting
+  (`<motion>` in hardware_settings_config.xml), kept between sessions, in VR and on the monitor.
+
 ## 0.1.5
 
 - When DiRT crashes, its log gets the crash (where, the registers, the game's call stack) and the
