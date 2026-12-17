@@ -3,6 +3,8 @@
 #include <MinHook.h>
 #include <cstring>
 #include <iterator>
+#include <algorithm>
+#include <cstdio>
 #ifdef DIRT1VR_TEST_HOOKS
 
 // Test builds only, DIRT1VR_FE_WATCH=1: the frontend's named data (Rally World's choices and
@@ -19,14 +21,16 @@ using RegisterFn = bool(__fastcall*)(void* store, void* edx, void* datum, const 
 RegisterFn realRegister{};
 
 struct Watched { char name[40]; const BYTE* datum; uintptr_t vtable; int last; };
-Watched watched[64];
+Watched watched[160];
 unsigned watchedCount = 0;
 unsigned registered = 0;
 
 bool __fastcall HookRegister(void* store, void* edx, void* datum, const char* nameSpace, const char* name) {
     if(name && !IsBadStringPtrA(name, 64)) {
         ++registered;
-        const bool interesting = !strncmp(name, "sr_", 3) || !strncmp(name, "se_", 3) || !strncmp(name, "tt_", 3);
+        const uintptr_t vtable = datum && !IsBadReadPtr(datum, 4) ? *static_cast<uintptr_t*>(datum) : 0;
+        const bool interesting = !strncmp(name, "sr_", 3) || !strncmp(name, "se_", 3) || !strncmp(name, "tt_", 3) ||
+                                 vtable == 0xAB01C8 || vtable == 0xAC06DC || !strcmp(name, "ch_event");
         if(registered <= 400 || interesting)
             Log("fe data: register %s%s datum %p vtable %08x", nameSpace && !IsBadStringPtrA(nameSpace, 64) ? nameSpace : "", name, datum,
                 datum ? unsigned(*static_cast<uintptr_t*>(datum)) : 0);
@@ -41,6 +45,74 @@ bool __fastcall HookRegister(void* store, void* edx, void* datum, const char* na
     return realRegister(store, edx, datum, nameSpace, name);
 }
 
+// IntDatum::Set 0x88C6F0 thiscall(datum, value) ret 4, shared by many int datums: for the watched
+// ones, the caller (return address) and its registers, once per caller, to find the list widget.
+constexpr build::Site kSet = {0x88C6F0, "8b 44 24 04 89 41 08 c2 04 00"};
+void* realSet{};
+struct SetCall { uintptr_t ret, ebx, esi, edi, ebp; const void* datum; int value; };
+SetCall setCalls[32];
+volatile LONG setCallCount = 0;
+// Rally World's list widgets (combo_database_*): items vector at +0x138/+0x13C (8 bytes each),
+// vtable slot 27 GetItemText thiscall(widget, index, 0, 0) ret 0xC.
+constexpr uintptr_t kListVtables[] = {0xAAF140, 0xAAF380, 0xAAF020, 0xAAF2F0, 0xAAF1D0, 0xAAF260};
+using ItemTextFn = const char*(__fastcall*)(void* widget, void* edx, int index, int a, int b);
+void DumpList(const char* datum, uintptr_t widget, int value) {
+    if(widget < 0x10000 || IsBadReadPtr(reinterpret_cast<void*>(widget), 0x140)) return;
+    const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(widget);
+    if(std::find(std::begin(kListVtables), std::end(kListVtables), vtable) == std::end(kListVtables)) return;
+    const uintptr_t begin = *reinterpret_cast<const uintptr_t*>(widget + 0x138), end = *reinterpret_cast<const uintptr_t*>(widget + 0x13C);
+    const int count = begin ? int((end - begin) / 8) : 0;
+    char text[1400]{};
+    size_t used = 0;
+    const ItemTextFn itemText = reinterpret_cast<ItemTextFn>((*reinterpret_cast<void***>(widget))[27]);
+    for(int i = 0; i < count && used < sizeof text - 80; ++i) {
+        const char* s = itemText(reinterpret_cast<void*>(widget), nullptr, i, 0, 0);
+        used += sprintf_s(text + used, sizeof text - used, "%s%d:%s", i ? " | " : "", i, s && !IsBadStringPtrA(s, 64) ? s : "?");
+    }
+    Log("fe list: %s (widget %08x) = %d of %d: %s", datum, unsigned(widget), value, count, text);
+}
+
+void __stdcall NoteSet(SetCall* call) {
+    for(unsigned i = 0; i < watchedCount; ++i)
+        if(watched[i].datum == call->datum && !strncmp(watched[i].name, "sr_", 3)) DumpList(watched[i].name, call->esi, call->value);
+    for(unsigned i = 0; i < watchedCount; ++i)
+        if(watched[i].datum == call->datum) {
+            const LONG n = setCallCount;
+            for(LONG j = 0; j < n; ++j)
+                if(setCalls[j].ret == call->ret && setCalls[j].datum == call->datum) return;
+            if(n < LONG(std::size(setCalls))) {
+                setCalls[n] = *call;
+                setCallCount = n + 1;
+                Log("fe data: set %s = %d from %08x ebx %08x esi %08x edi %08x ebp %08x", watched[i].name, call->value, unsigned(call->ret),
+                    unsigned(call->ebx), unsigned(call->esi), unsigned(call->edi), unsigned(call->ebp));
+                // the objects the registers point at: their first 0x40 bytes
+                for(uintptr_t reg : {call->esi, call->edi, call->ebx, call->ebp})
+                    if(reg > 0x10000 && !IsBadReadPtr(reinterpret_cast<void*>(reg), 0x40)) {
+                        const uint32_t* q = reinterpret_cast<const uint32_t*>(reg);
+                        Log("    %08x: %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x", unsigned(reg), q[0], q[1], q[2], q[3], q[4],
+                            q[5], q[6], q[7], q[8], q[9], q[10], q[11], q[12], q[13], q[14], q[15]);
+                    }
+            }
+            return;
+        }
+}
+__declspec(naked) void HookSet() {
+    __asm {
+        push dword ptr [esp + 4]  // value
+        push ecx                  // datum
+        push ebp
+        push edi
+        push esi
+        push ebx
+        push dword ptr [esp + 24] // return address
+        push esp                  // SetCall*
+        call NoteSet
+        mov ecx, [esp + 20]       // the datum again (NoteSet may change ecx)
+        add esp, 28
+        jmp dword ptr [realSet]
+    }
+}
+
 } // namespace
 
 void Install() noexcept {
@@ -51,6 +123,9 @@ void Install() noexcept {
                                                  : MH_ERROR_UNSUPPORTED_FUNCTION;
     if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kRegister.at));
     Log("fe data watch: Register hook at %08x: %s", unsigned(kRegister.at), MH_StatusToString(status));
+    status = build::Matches(kSet) ? MH_CreateHook(reinterpret_cast<void*>(kSet.at), reinterpret_cast<void*>(&HookSet), &realSet) : MH_ERROR_UNSUPPORTED_FUNCTION;
+    if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(kSet.at));
+    Log("fe data watch: IntDatum::Set hook at %08x: %s", unsigned(kSet.at), MH_StatusToString(status));
 }
 
 // Called once a frame (Present): DIRT1VR_FE_SET="sr_track=1,sr_car=2" keeps those values set,
