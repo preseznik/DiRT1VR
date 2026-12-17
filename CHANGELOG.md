@@ -1,12 +1,18 @@
 # Changelog
 
-## 0.1.6 (in progress)
+## 0.1.6
 
 - Controller rumble strength (launcher, Controls): 100-400 % of the game's own rumble, which is
   weak on an Xbox controller; weak rumble gets stronger, full stays full. In VR and on the monitor.
 - Telemetry (launcher): turns on DiRT's own UDP telemetry for motion rigs and dashboards (SimHub)
   and sets its address, port and detail; the game has no menu for it. It is the game's setting
   (`<motion>` in hardware_settings_config.xml), kept between sessions, in VR and on the monitor.
+- `DiRT1VR.exe --launch` takes `--set <Setting>=<value>` (a launcher setting for that session
+  only). The end-to-end test uses it to reach the same race every time (intro on, a chosen
+  cockpit view) without touching the player's settings.
+- Helmet view, left eye's steering wheel (still open): the driver's hands are in the same place in
+  both eyes; only the wheel rim is missing, and it follows the eye's projection (see the README's
+  known issue). Test-build tools for it and for the direct stage start's menus.
 
 ## 0.1.5
 

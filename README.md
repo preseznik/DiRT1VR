@@ -190,7 +190,7 @@ All renderer settings come from `DIRT1VR_*` environment variables set by the lau
    end-to-end tests, field of view crop and VR antialiasing.
 8. 0.1.5 (done): dashboard view start by default, crash reports, intro skip, settings profiles
    and simple view, 3D screenshots, release publish script.
-9. 0.1.6 (in progress): telemetry settings, pad rumble strength, repeatable end-to-end races
+9. 0.1.6 (done): telemetry settings, pad rumble strength, repeatable end-to-end races
    (`--launch --set`). Next: direct stage start, driving controls.
 
 Known issue: in the helmet view the steering wheel rim is missing in the left eye (dashboard view,
