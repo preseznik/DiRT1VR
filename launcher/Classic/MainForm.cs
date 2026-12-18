@@ -10,6 +10,7 @@ internal sealed class MainForm : Form
     private readonly Label build = new() { AutoSize = true, Padding = new Padding(0, 4, 0, 4) };
     private readonly ValueSlider eyePercent = new(50, 150, 5, "%");
     private readonly ValueSlider fovPercent = new(70, 100, 5, "%");
+    private readonly ValueSlider nearCm = new(2, 10, 1, " cm");
     private readonly ValueSlider rumblePercent = new(100, 400, 25, "%");
     private readonly ValueSlider ffbWeight = new(0, 200, 10, "%");
     private readonly ValueSlider ffbEffects = new(0, 200, 10, "%");
@@ -36,6 +37,8 @@ internal sealed class MainForm : Form
     private readonly CheckBox backgroundPlay = new() { Text = "Keep running behind other windows", AutoSize = true };
     private readonly CheckBox detailAllAround = new() { Text = "Trackside detail all around (where you look, not only ahead)", AutoSize = true };
     private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
+    private readonly CheckBox hideDriver = new() { Text = "Hide the driver in VR", AutoSize = true };
+    private readonly CheckBox hideCodriver = new() { Text = "Hide the co-driver in VR", AutoSize = true };
     private readonly CheckBox steadyCockpit = new() { Text = "Steady cockpit camera (no head bob, lean or shake from the game)", AutoSize = true };
     private readonly CheckBox cockpitStart = new() { Text = "Start races in the cockpit", AutoSize = true };
     private readonly ComboBox panelPad = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
@@ -55,6 +58,12 @@ internal sealed class MainForm : Form
     private readonly Button seatReset = new() { Text = "Reset selected", AutoSize = true };
     private readonly Button seatResetAll = new() { Text = "Reset all", AutoSize = true };
     private readonly Button launchVr = new() { Text = "Launch VR", AutoSize = true };
+    private readonly Button stopVr = new() { Text = "Stop VR", AutoSize = true, Visible = false };
+    private readonly Button toggleVr = new() { Text = "3D / flat", AutoSize = true, Visible = false };
+    private readonly Label vrButtonLabel = new() { AutoSize = true, Padding = new Padding(0, 6, 8, 0) };
+    private readonly Button vrButtonSet = new() { Text = "Set…", AutoSize = true };
+    private readonly Button vrButtonClear = new() { Text = "Clear", AutoSize = true };
+    private DeviceButton? vrDevice;
     private readonly Button launchFlat = new() { Text = "Launch", AutoSize = true };
     private readonly Button restore = new() { Text = "Restore original files", AutoSize = true };
     private readonly Button defaults = new() { Text = "Restore defaults", AutoSize = true };
@@ -192,6 +201,7 @@ internal sealed class MainForm : Form
         var view = Table();
         Row(view, "VR resolution", eyePercent, "The eye images' size, as a share of the headset's recommended size.");
         Row(view, "Field of view", fovPercent, "100 % is the headset's whole view. Less leaves the edges black and draws smaller eye images: faster.");
+        Row(view, "Cockpit near clip", nearCm, "How close to your eyes the car's interior is still drawn in VR: leaning toward a pillar, the door or the roof no longer cuts into it. 10 cm: DiRT's own (9.5 cm).");
         Row(view, "Antialiasing", msaa, "MSAA for VR sessions (the game's own setting is put back after play). Off or 2x is much faster at the headset's eye size.");
         Span(view, eyeSize);
         vrQuality.Items.Add("The game's own settings");
@@ -241,6 +251,8 @@ internal sealed class MainForm : Form
         Row(view, "Game window in 3D shows", mirror, "What the game window on the monitor shows while the race is in 3D.");
         Span(view, cockpitStart, "Races start in the cockpit view chosen below; the game's own saved camera is left as it is.");
         Row(view, "Cockpit view", startView, "Helmet (the default): the driver's view with the arms on the steering wheel. Dashboard: the driver's seat without the helmet, closer to the wheel.");
+        Span(view, hideDriver, "Your driver's body and arms are not drawn in VR (the race in 3D), so your own hands and legs are the only ones you see. Off: the game's driver.");
+        Span(view, hideCodriver, "The co-driver beside you is not drawn in VR (the race in 3D).");
         Span(view, steadyCockpit, "In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you.");
         Span(view, stereoOutside, "Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you.");
         Span(view, detailAllAround, "Buildings, trees, tyre walls and crowds stay in place when you look to the side or back. DiRT itself only keeps what is ahead of the car. Off: the game's choice (slightly less to draw).");
@@ -319,6 +331,27 @@ internal sealed class MainForm : Form
         foreach (var padButton in LauncherState.PanelPadButtons) panelPad.Items.Add(padButton.Name);
         Row(controls, "VR settings panel (controller)", panelPad, LauncherState.PanelPadHelp);
         Row(controls, "3D / flat screen", vrKey, "Switches the race between 3D and the flat screen.");
+        var vrButtonRow = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0), WrapContents = true };
+        vrButtonRow.Controls.AddRange([vrButtonLabel, vrButtonSet, vrButtonClear]);
+        Row(controls, "3D / flat button", vrButtonRow, "A game controller's or wheel's button that switches the race between 3D and the flat screen, as the key. Set…, then press the button.");
+        vrButtonSet.Click += async (_, _) =>
+        {
+            vrButtonSet.Enabled = false;
+            vrButtonLabel.Text = "Press the button on your controller or wheel (10 s)…";
+            try
+            {
+                var found = await Joysticks.Capture(TimeSpan.FromSeconds(10), CancellationToken.None);
+                if (found is not null) vrDevice = found;
+                else status.Text = "No button was pressed (or no controller or wheel is connected).";
+            }
+            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { status.Text = error.Message; }
+            finally
+            {
+                vrButtonSet.Enabled = true;
+                ShowButton();
+            }
+        };
+        vrButtonClear.Click += (_, _) => { vrDevice = null; ShowButton(); };
         Row(controls, "Frame rate display", fpsKey, "Shows or hides the frame rate in the headset.");
         Row(controls, "3D screenshot", shotKey, "In the cockpit: both eyes side by side as a PNG in Pictures\\DiRT 1 VR.");
         recenterButtonSet.Click += async (_, _) => await CaptureButton();
@@ -474,6 +507,11 @@ internal sealed class MainForm : Form
         Tip(launchVr, "Starts DiRT in the headset. The original files are put back when it ends.");
         Tip(launchFlat, "Starts DiRT on the monitor, without VR.");
         Tip(restore, "Puts the original game files back after a crash or a power cut.");
+        Tip(stopVr, "Lets the headset go; DiRT goes on on the monitor.");
+        Tip(toggleVr, "Switches the race between 3D and the flat screen.");
+        stopVr.Click += (_, _) => status.Text = GameSession.Request("vr-stop") ? "Stop VR: the headset is let go; DiRT goes on on the monitor." : "No VR session is running yet.";
+        toggleVr.Click += (_, _) => status.Text = GameSession.Request("vr-toggle") ? "The race switches between 3D and the flat screen." : "No VR session is running yet.";
+        stopVr.Margin = toggleVr.Margin = new Padding(6, 6, 0, 6);
         Tip(defaults, "Every VR setting back to its default (not the game folder or the runtime).");
         launchVr.Click += async (_, _) => await Launch(vr: true);
         launchFlat.Click += async (_, _) => await Launch(vr: false);
@@ -492,7 +530,7 @@ internal sealed class MainForm : Form
         launchFlat.AccessibleName = "Launch on the monitor";
         restore.Margin = defaults.Margin = new Padding(6, 6, 0, 6);
         status.ForeColor = Theme.On ? Theme.Light : SystemColors.ControlText;
-        var footer = new Footer(status, restore, defaults, launchFlat, launchVr);
+        var footer = new Footer(status, toggleVr, stopVr, restore, defaults, launchFlat, launchVr);
         var masthead = new Masthead(LauncherState.Title, LauncherState.Kicker);
         simpleView.Margin = new Padding(0, 8, 14, 0);
         help.Margin = new Padding(0);
@@ -785,6 +823,7 @@ internal sealed class MainForm : Form
         ShowQuality();
         eyePercent.Value = settings.EyePercent;
         fovPercent.Value = Math.Clamp(settings.FovPercent, 70, 100);
+        nearCm.Value = Math.Clamp(settings.NearCm, 2, 10);
         rumblePercent.Value = Math.Clamp(settings.RumblePercent, 100, 400);
         rumbleEngine.Value = Math.Clamp(settings.RumbleEngine, 0, 100);
         ffbWeight.Value = Math.Clamp(settings.FfbWeight, 0, 200);
@@ -807,6 +846,8 @@ internal sealed class MainForm : Form
         ShowDirectStart();
         ShowGameProfiles(null);
         steadyCockpit.Checked = settings.SteadyCockpit;
+        hideDriver.Checked = settings.HideDriver;
+        hideCodriver.Checked = settings.HideCodriver;
         diagnostics.Checked = settings.Diagnostics;
         recenterKey.Value = new Shortcut(settings.RecenterKey, settings.RecenterMods);
         panelKey.Value = new Shortcut(settings.PanelKey, 0);
@@ -815,6 +856,7 @@ internal sealed class MainForm : Form
         fpsKey.Value = new Shortcut(settings.FpsKey, settings.FpsMods);
         shotKey.Value = new Shortcut(settings.ShotKey, settings.ShotMods);
         recenterDevice = LauncherState.RecenterDevice(settings);
+        vrDevice = LauncherState.VrDevice(settings);
         ShowButton();
     }
 
@@ -822,6 +864,8 @@ internal sealed class MainForm : Form
     {
         recenterButtonLabel.Text = recenterDevice?.ToString() ?? "(none)";
         recenterButtonClear.Enabled = recenterDevice is not null;
+        vrButtonLabel.Text = vrDevice?.ToString() ?? "(none)";
+        vrButtonClear.Enabled = vrDevice is not null;
         ShowKeyHelp();
     }
 
@@ -854,6 +898,7 @@ internal sealed class MainForm : Form
         settings.GameFolder = folder.Text.Trim();
         settings.EyePercent = eyePercent.Value;
         settings.FovPercent = fovPercent.Value;
+        settings.NearCm = nearCm.Value;
         settings.RumblePercent = rumblePercent.Value;
         settings.RumbleEngine = rumbleEngine.Value;
         settings.FfbWeight = ffbWeight.Value;
@@ -883,6 +928,8 @@ internal sealed class MainForm : Form
         settings.DetailAllAround = detailAllAround.Checked;
         CollectDirectStart();
         settings.SteadyCockpit = steadyCockpit.Checked;
+        settings.HideDriver = hideDriver.Checked;
+        settings.HideCodriver = hideCodriver.Checked;
         settings.Diagnostics = diagnostics.Checked;
         (settings.RecenterKey, settings.RecenterMods) = (recenterKey.Value.Key, recenterKey.Value.Mods);
         settings.PanelKey = panelKey.Value.Key;
@@ -892,6 +939,8 @@ internal sealed class MainForm : Form
         (settings.ShotKey, settings.ShotMods) = (shotKey.Value.Key, shotKey.Value.Mods);
         settings.RecenterDevice = recenterDevice?.Device;
         settings.RecenterButton = recenterDevice?.Button ?? 0;
+        settings.VrDevice = vrDevice?.Device;
+        settings.VrButton = vrDevice?.Button ?? 0;
         settings.Runtime = SelectedRuntime;
     }
 
@@ -1093,8 +1142,11 @@ internal sealed class MainForm : Form
             status.Text = launchError = telemetryProblem;
             return;
         }
+        if (!scan && DrivingControls.MissingDevicesQuestion(Handle) is { } missing &&
+            MessageBox.Show(this, missing, "Driving controls", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         launchVr.Enabled = launchFlat.Enabled = restore.Enabled = dsScan.Enabled = false;
         sessionRunning = true;
+        stopVr.Visible = toggleVr.Visible = vr && !scan;
         var progress = new Progress<string>(text => status.Text = text);
         try
         {
@@ -1109,6 +1161,7 @@ internal sealed class MainForm : Form
         finally
         {
             if (!scan) dsScan.Enabled = true;
+            stopVr.Visible = toggleVr.Visible = false;
             ShowLastSession();
             // What the in-game settings panel saved during the session.
             if (settings.MergePanel())

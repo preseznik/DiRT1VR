@@ -71,6 +71,9 @@ Config LoadConfig() {
     }
     c.carLod = (std::min)(EnvNumber(L"DIRT1VR_CAR_LOD", 1), 1u);
     c.cullHead = EnvNumber(L"DIRT1VR_CULL_HEAD", 1) != 0;
+    c.hideDriver = EnvNumber(L"DIRT1VR_HIDE_DRIVER", 0) != 0;
+    c.hideCodriver = EnvNumber(L"DIRT1VR_HIDE_CODRIVER", 0) != 0;
+    c.nearCm = (std::min)(EnvNumber(L"DIRT1VR_NEAR_CM", 0), 9u);
     c.shadows = (std::min)(EnvNumber(L"DIRT1VR_SHADOWS", 1), 1u);
     c.shadowsOnce = EnvNumber(L"DIRT1VR_SHADOWS_ONCE", 1) != 0;
     c.fpsDisplay = EnvNumber(L"DIRT1VR_FPS", 0) != 0;
@@ -85,20 +88,23 @@ Config LoadConfig() {
     c.shotKey = EnvNumber(L"DIRT1VR_SHOT_KEY", VK_F12) & 0xFF;
     c.shotMods = EnvNumber(L"DIRT1VR_SHOT_MODS", 1) & 7;
     c.shotAfter = EnvNumber(L"DIRT1VR_SHOT_AFTER", 0);
-    {
+    // "<device name>|<button 1..32>" settings (the recentre and 3D / flat buttons).
+    auto deviceButton = [](const wchar_t* name, wchar_t (&device)[64], unsigned& number) {
         wchar_t button[96]{};
-        const DWORD length = GetEnvironmentVariableW(L"DIRT1VR_RECENTER_BUTTON", button, DWORD(std::size(button)));
+        const DWORD length = GetEnvironmentVariableW(name, button, DWORD(std::size(button)));
         if(length > 0 && length < std::size(button)) {
             if(wchar_t* bar = wcsrchr(button, L'|')) {
                 *bar = 0;
-                const unsigned number = unsigned(_wtoi(bar + 1));
-                if(number >= 1 && number <= 32 && button[0]) {
-                    wcsncpy_s(c.recenterDevice, button, _TRUNCATE);
-                    c.recenterButton = number;
+                const unsigned n = unsigned(_wtoi(bar + 1));
+                if(n >= 1 && n <= 32 && button[0]) {
+                    wcsncpy_s(device, button, _TRUNCATE);
+                    number = n;
                 }
             }
         }
-    }
+    };
+    deviceButton(L"DIRT1VR_RECENTER_BUTTON", c.recenterDevice, c.recenterButton);
+    deviceButton(L"DIRT1VR_VR_BUTTON", c.vrDevice, c.vrButton);
     c.levelHorizon = EnvNumber(L"DIRT1VR_LEVEL_HORIZON", 1) != 0;
     c.mirror = (std::min)(EnvNumber(L"DIRT1VR_MIRROR", 1), 2u);
     c.windowPresent = EnvNumber(L"DIRT1VR_WINDOW_PRESENT", 1) != 0;

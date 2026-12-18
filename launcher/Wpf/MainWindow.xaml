@@ -62,6 +62,10 @@
                     <Button Style="{StaticResource BarButton}" Content="Restore defaults" Command="{Binding Defaults}"
                             Visibility="{Binding SimpleView, Converter={x:Static w:HiddenWhen.Instance}}"
                             ToolTip="Every VR setting back to its default (not the game folder or the runtime)." />
+                    <Button Style="{StaticResource BarButton}" Content="3D / flat" Command="{Binding ToggleVr}"
+                            ToolTip="While a VR session runs: switches the race between 3D and the flat screen." />
+                    <Button Style="{StaticResource BarButton}" Content="Stop VR" Command="{Binding StopVr}"
+                            ToolTip="While a VR session runs: lets the headset go; DiRT goes on on the monitor." />
                     <Button Style="{StaticResource Launch}" Content="LAUNCH" Command="{Binding LaunchFlat}" AutomationProperties.Name="Launch on the monitor"
                             ToolTip="Starts DiRT on the monitor, without VR." />
                     <Button Style="{StaticResource Primary}" Content="LAUNCH VR" Command="{Binding LaunchVr}" AutomationProperties.Name="Launch VR" IsDefault="False"
@@ -177,6 +181,9 @@
                                     <w:Field Label="Field of view" ToolTip="100 % is the headset's whole view. Less leaves the edges black and draws smaller eye images: faster.">
                                         <w:UnitSlider Minimum="70" Maximum="100" Step="5" Unit="%" Value="{Binding FovPercent}" AutomationProperties.Name="Field of view" />
                                     </w:Field>
+                                    <w:Field Label="Cockpit near clip" ToolTip="How close to your eyes the car's interior is still drawn in VR: leaning toward a pillar, the door or the roof no longer cuts into it. 10 cm: DiRT's own (9.5 cm).">
+                                        <w:UnitSlider Minimum="2" Maximum="10" Step="1" Unit=" cm" Value="{Binding NearCm}" AutomationProperties.Name="Cockpit near clip" />
+                                    </w:Field>
                                     <w:Field Label="Antialiasing" ToolTip="MSAA for VR sessions (the game's own setting is put back after play). Off or 2x is much faster at the headset's eye size.">
                                         <ComboBox SelectedIndex="{Binding MsaaIndex}" AutomationProperties.Name="Antialiasing">
                                             <ComboBoxItem Content="The game's setting" />
@@ -214,6 +221,10 @@
                                             <ComboBoxItem Content="Helmet (head-cam)" />
                                         </ComboBox>
                                     </w:Field>
+                                    <CheckBox Content="Hide the driver in VR" IsChecked="{Binding HideDriver}"
+                                              ToolTip="Your driver's body and arms are not drawn in VR (the race in 3D), so your own hands and legs are the only ones you see. Off: the game's driver." />
+                                    <CheckBox Content="Hide the co-driver in VR" IsChecked="{Binding HideCodriver}"
+                                              ToolTip="The co-driver beside you is not drawn in VR (the race in 3D)." />
                                     <CheckBox Content="Steady cockpit camera (no head bob, lean or shake from the game)" IsChecked="{Binding SteadyCockpit}"
                                               ToolTip="In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you." />
                                     <CheckBox Content="3D outside the cockpit too (chase cameras, flybys, replays)" IsChecked="{Binding StereoOutside}"
@@ -337,6 +348,13 @@
                                             <TextBlock Text="{Binding RecenterButtonText}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                             <Button Content="Set…" Command="{Binding SetRecenterButton}" />
                                             <Button Content="Clear" Command="{Binding ClearRecenterButton}" />
+                                        </WrapPanel>
+                                    </w:Field>
+                                    <w:Field Label="3D / flat button" ToolTip="A game controller's or wheel's button that switches the race between 3D and the flat screen, as the 3D / flat key. Set…, then press the button.">
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding VrButtonText}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                            <Button Content="Set…" Command="{Binding SetVrButton}" />
+                                            <Button Content="Clear" Command="{Binding ClearVrButton}" />
                                         </WrapPanel>
                                     </w:Field>
                                     <w:Field Label="VR settings panel" ToolTip="Opens and closes the in-game VR settings panel (a key without Ctrl, Alt or Shift).">

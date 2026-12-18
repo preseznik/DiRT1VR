@@ -76,6 +76,19 @@ internal static class GameSession
         return true;
     }
 
+    // The log folder of the VR session running now (null: none): the launcher's Stop VR and 3D / flat
+    // buttons leave their requests there (vr_screen.cpp PollRequests).
+    public static string? RunningVr { get; private set; }
+
+    // Asks the running VR session to end VR (the game goes on on the monitor) or to switch the race
+    // between 3D and the flat screen. False when no VR session runs.
+    public static bool Request(string what)
+    {
+        if (RunningVr is not { } folder || what is not ("vr-stop" or "vr-toggle")) return false;
+        try { File.WriteAllText(Path.Combine(folder, what + ".request"), ""); return true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public static async Task<SessionResult> RunAsync(SessionRequest request, IProgress<string> status)
     {
         var game = Path.GetFullPath(request.Game);
@@ -231,9 +244,16 @@ internal static class GameSession
             using var process = Process.Start(start) ?? throw new IOException("DiRT did not start.");
             Note($"Started DiRT.exe, process {process.Id}.");
             StartGuard(process.Id, game, journal.StartedUtc, logFolder, Note);
-            await process.WaitForExitAsync();
+            if (request.Vr) RunningVr = logFolder;
+            try { await process.WaitForExitAsync(); }
+            finally { RunningVr = null; }
             Note($"DiRT exited with code {process.ExitCode}.");
             var problem = request.Vr ? VrProblem(Path.Combine(logFolder, "proxy.log"), request.Runtime, request.Renderer) : null;
+            // No proxy.log at all: DiRT ran without the mod's renderer.
+            if (!File.Exists(Path.Combine(logFolder, "proxy.log")))
+                problem = File.Exists(target)
+                    ? $"The mod's renderer ({ProxyName}) did not load into DiRT, so the game ran without it. An antivirus may have blocked it: allow {ProxyName} from the DiRT1VR folder, then launch again."
+                    : $"The mod's renderer ({ProxyName}) was removed from the game folder while DiRT ran (often an antivirus quarantining it), so the game ran without it. Allow it in the antivirus, then launch again.";
             if (problem is not null) Note(problem);
             var crash = CrashNote(logFolder);
             if (crash is not null) Note(crash);

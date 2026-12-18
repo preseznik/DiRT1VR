@@ -79,6 +79,7 @@ internal sealed partial class MainWindow : LauncherWindow, ILauncherView
         model.SelectedSeats = SeatList.SelectedItems.OfType<SeatPosition>().ToList();
 
     public bool Confirm(string question) => Ask.Show(this, question, "OK", "Cancel");
+    public nint Handle => new System.Windows.Interop.WindowInteropHelper(this).Handle;
     public (string Name, ProfileStart Start)? AskNewGameProfile(string name, bool hasSave) => Ask.NewGameProfile(this, name, hasSave);
     public string? AskText(string question, string text) => Ask.Text(this, question, text);
 

@@ -86,7 +86,7 @@ constexpr build::Site kCarViewTest[build::Count] = {{0x780C70, "53 56 8b f1 57 8
 // forward view: a co-driver you turn your head to was left to the car's coarse interior.
 constexpr build::Site kCharacterVisit[build::Count] = {{0x6EEFA0, "56 8b f1 80 7e 3e 00 75 08"}};
 // InCarCharacters' detail choice (thiscall(view), ret 4): ranks the characters (list +0xC8..+0xCC,
-// the player's co-driver +0xF4 and driver +0xF8) by size on screen and hands out levels 0-4
+// the player's driver +0xF4 and co-driver +0xF8; confirmed in a rally raid: hiding +0xF8 empties the right seat) by size on screen and hands out levels 0-4
 // from a per-level budget (+0x290 + set * 0x14, set +0x380), then sets each (0x6EAA60).
 constexpr build::Site kCharacterLods[build::Count] = {{0x6FB210, "55 8b ec 83 e4 f0 81 ec 44 01 00 00 53 56 57"}};
 constexpr uintptr_t kCharacterSetLevel = 0x6EAA60; // thiscall(level), ret 4
@@ -195,6 +195,17 @@ void ApplyEyeProjection(BYTE* node) {
     m[5] = 2 / (e.tanUp - e.tanDown);
     m[8] = (e.tanRight + e.tanLeft) / (e.tanRight - e.tanLeft);
     m[9] = (e.tanUp + e.tanDown) / (e.tanUp - e.tanDown);
+    // The cockpit's near plane (DIRT1VR_NEAR_CM): DiRT draws the car's interior with the camera's
+    // near plane at 9.5 cm (the world at 20 cm); leaning toward a pillar or the door in VR cuts
+    // into it. A closer plane for that pass only, in the projection's depth terms (OpenGL-style).
+    const float nearPlane = *reinterpret_cast<const float*>(node + 0xE8), farPlane = *reinterpret_cast<const float*>(node + 0xEC);
+    const float want = GetConfig().nearCm / 100.0f;
+    if(want > 0 && nearPlane <= 0.15f && want < nearPlane && farPlane > nearPlane) {
+        m[10] = -(farPlane + want) / (farPlane - want);
+        m[14] = -2 * farPlane * want / (farPlane - want);
+        static unsigned logged = 0;
+        if(logged++ == 0) Log("stereo: the cockpit's near plane at %.1f cm (DiRT's %.1f cm)", want * 100, nearPlane * 100);
+    }
 }
 
 bool inShadows = false;   // the shadow fit is running with shadowCamera in the main camera
@@ -666,7 +677,7 @@ unsigned headViewTests = 0;
 // The crew check (with the car check): in each stereo frame, did the main pass draw the player's
 // driver and co-driver, at which level, and were they in an eye's view.
 struct CrewCheck {
-    const BYTE* node[2]{};       // the player's co-driver (+0xF4) and driver (+0xF8) (InCarCharacterModelNode)
+    const BYTE* node[2]{};       // the player's driver (+0xF4) and co-driver (+0xF8) (InCarCharacterModelNode)
     bool drawn[2]{};
     int level[2]{-1, -1};
     unsigned long long inView = 0, notDrawn = 0, frames = 0, notBest = 0;
@@ -867,9 +878,16 @@ uint32_t __fastcall HookCarViewTest(void* self, void*, void* scene, BYTE* contex
 }
 
 // Characters within this distance of the camera, and the player's own crew, keep their best model.
+// The player's driver [0] and co-driver [1] (InCarCharacterModelNode), from the detail choice.
+BYTE* crewNode[2]{};
+
 uint32_t __fastcall HookCharacterLods(void* self, void*, void* view) {
     const uint32_t result = realCharacterLods(self, nullptr, view);
     BYTE* manager = static_cast<BYTE*>(self);
+    for(int k = 0; k < 2; ++k) {
+        const BYTE* entry = *reinterpret_cast<BYTE* const*>(manager + 0xF4 + k * 4);
+        crewNode[k] = entry ? *reinterpret_cast<BYTE* const*>(entry + 0x14) : nullptr;
+    }
 #ifdef DIRT1VR_TEST_HOOKS
     for(int k = 0; k < 2; ++k)
         if(const BYTE* entry = *reinterpret_cast<BYTE* const*>(manager + 0xF4 + k * 4)) crewCheck.node[k] = *reinterpret_cast<BYTE* const*>(entry + 0x14);
@@ -878,8 +896,8 @@ uint32_t __fastcall HookCharacterLods(void* self, void*, void* view) {
     BYTE** begin = *reinterpret_cast<BYTE***>(manager + 0xC8);
     BYTE** end = *reinterpret_cast<BYTE***>(manager + 0xCC);
     if(!begin || end < begin || end - begin > 64) return result;
-    const BYTE* codriver = *reinterpret_cast<BYTE* const*>(manager + 0xF4);
-    const BYTE* driver = *reinterpret_cast<BYTE* const*>(manager + 0xF8);
+    const BYTE* driver = *reinterpret_cast<BYTE* const*>(manager + 0xF4);
+    const BYTE* codriver = *reinterpret_cast<BYTE* const*>(manager + 0xF8);
     const float* cameraAt = carManager ? reinterpret_cast<const float*>(static_cast<BYTE*>(carManager) + 0xA90) : nullptr;
     static const BYTE* close[64]{};
     int raised = 0;
@@ -912,6 +930,21 @@ uint32_t __fastcall HookCharacterLods(void* self, void*, void* view) {
 
 // The characters' own view test in the main pass: the head's view, as for the cars.
 uint32_t __fastcall HookCharacterVisit(void* self, void*, void* a, BYTE* context) {
+    // Hide the driver or co-driver (the launcher's choice) in stereo: the visit's own "turned off"
+    // flag (+0x3E, as the game does for the driver in its dashboard view) for this pass only.
+    const Config& config = GetConfig();
+    if((config.hideDriver || config.hideCodriver) && self && GetTickCount64() - lastStereoTick <= 1000 &&
+       ((self == crewNode[0] && config.hideDriver) || (self == crewNode[1] && config.hideCodriver))) {
+        BYTE& enabled = static_cast<BYTE*>(self)[0x3E];
+        const BYTE was = enabled;
+        enabled = 0;
+        const uint32_t result = realCharacterVisit(self, nullptr, a, context);
+        enabled = was;
+        static unsigned logged[2]{};
+        const int k = self == crewNode[1];
+        if(logged[k]++ == 0) Log("stereo: your %s is hidden in VR", k ? "co-driver" : "driver");
+        return result;
+    }
     BYTE* cam = context ? *reinterpret_cast<BYTE**>(context + 0x24) : nullptr;
     const bool main = cam && cam == headViewCamera && *reinterpret_cast<const int*>(context + 0x28) == 0x400;
     uint32_t result;

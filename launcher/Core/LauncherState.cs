@@ -106,6 +106,9 @@ internal static partial class LauncherState
         "the race between 3D and the flat screen. Ctrl + numpad 8/2, 4/6, 9/3 move the seat, and Ctrl + numpad 5 puts it back. " +
         "Seats are kept per car.";
 
+    public static DeviceButton? VrDevice(LauncherSettings settings) =>
+        !string.IsNullOrEmpty(settings.VrDevice) && settings.VrButton is >= 1 and <= 32 ? new DeviceButton(settings.VrDevice, settings.VrButton) : null;
+
     public static DeviceButton? RecenterDevice(LauncherSettings settings) =>
         !string.IsNullOrEmpty(settings.RecenterDevice) && settings.RecenterButton is >= 1 and <= 32 ? new DeviceButton(settings.RecenterDevice, settings.RecenterButton) : null;
 

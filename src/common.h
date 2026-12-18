@@ -36,6 +36,11 @@ struct Config {
     // DIRT1VR_CULL_HEAD: 1 (default) the scene's trackside objects (buildings, trees, tyre walls,
     // crowds) are chosen for where the head looks in VR, not the game's forward view; 0 the game's.
     bool cullHead{true};
+    // DIRT1VR_HIDE_DRIVER / DIRT1VR_HIDE_CODRIVER=1: the player's driver (your own body) or co-driver
+    // is not drawn while the race is in stereo (stereo.cpp).
+    bool hideDriver{}, hideCodriver{};
+    // DIRT1VR_NEAR_CM (1..9): the car interior's near plane in VR (DiRT's own: 9.5 cm); 0 the game's.
+    unsigned nearCm{};
     bool probe{};             // DIRT1VR_PROBE=1: log the game's scene-render calls and cameras (scene_probe.cpp)
     unsigned eyePercent{100}; // DIRT1VR_EYE_PERCENT (50..150): eye images at this share of the runtime's size
     unsigned fovPercent{100}; // DIRT1VR_FOV_PERCENT (70..100): field of view drawn, as a share of each view's tangents
@@ -50,6 +55,8 @@ struct Config {
     unsigned shotAfter{};     // DIRT1VR_SHOT_AFTER: a screenshot at this cockpit frame (tests)
     wchar_t recenterDevice[64]{}; // DIRT1VR_RECENTER_BUTTON="<device name>|<button 1..32>": a pad or wheel button recentres too
     unsigned recenterButton{};
+    wchar_t vrDevice[64]{};       // DIRT1VR_VR_BUTTON="<device name>|<button 1..32>": switches the race between 3D and flat, as the VR key
+    unsigned vrButton{};
     bool levelHorizon{true};
     unsigned mirror{1};
     bool windowPresent{true}; // DIRT1VR_WINDOW_PRESENT=0: the game's own Present to its window (black on D3D9On12)       // DIRT1VR_MIRROR: the game window in 3D shows 0 the last eye drawn (right), 1 the left eye, 2 both  // DIRT1VR_LEVEL_HORIZON=0: recentring also takes the head's pitch and roll

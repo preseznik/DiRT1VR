@@ -16,6 +16,7 @@ internal sealed class LauncherSettings
     public string VrQuality { get; set; } = ""; // a GraphicsQuality preset for VR sessions; "": the game's own settings
     // Field of view, percent of the headset's (70..100): less is drawn at the edges, faster.
     public int FovPercent { get; set; } = 100;
+    public int NearCm { get; set; } = 5; // VR: the cockpit's near plane (2-9 cm; 10: DiRT's own 9.5 cm)
     // Controller rumble strength, percent of the game's own (100..400).
     public int RumblePercent { get; set; } = 100;
     // Rumble from the engine (its revs, and the limiter) and from braking (and wheel locks), percent
@@ -33,6 +34,8 @@ internal sealed class LauncherSettings
     // "dashboard".
     public string StartView { get; set; } = "head-cam";
     public bool SteadyCockpit { get; set; } = true;
+    public bool HideDriver { get; set; }   // VR: the player's driver is not drawn
+    public bool HideCodriver { get; set; } // VR: the co-driver is not drawn
     public bool FpsDisplay { get; set; }
     public bool FpsFixed { get; set; } = true; // the frame rate display stays fixed in place (else it follows your view)
     public bool HudFollow { get; set; }        // the race HUD follows your view (else fixed in the cockpit)
@@ -65,6 +68,8 @@ internal sealed class LauncherSettings
     public int FpsMods { get; set; } = 1;
     public string? RecenterDevice { get; set; }
     public int RecenterButton { get; set; }
+    public string? VrDevice { get; set; } // a controller's or wheel's button that switches the race between 3D and flat
+    public int VrButton { get; set; }
 
     public Dictionary<string, string> RendererEnvironment()
     {
@@ -87,8 +92,11 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
         environment["DIRT1VR_BACKGROUND_PLAY"] = BackgroundPlay ? "1" : "0";
         environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
+        environment["DIRT1VR_HIDE_DRIVER"] = HideDriver ? "1" : "0";
+        environment["DIRT1VR_HIDE_CODRIVER"] = HideCodriver ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
+        environment["DIRT1VR_NEAR_CM"] = NearCm is >= 2 and <= 9 ? Number(NearCm) : "0";
         // The VR quality (GameSession writes it into the game's settings for the session) and its key,
         // which the renderer copies into its performance summary (Recommend for this PC).
         if (GraphicsQuality.Find(VrQuality) is { } quality) environment["DIRT1VR_VR_QUALITY"] = quality.Id;
@@ -107,6 +115,8 @@ internal sealed class LauncherSettings
         foreach (var (name, value) in VrApiLayers.Environment(DisabledLayers)) environment[name] = value;
         if (!string.IsNullOrEmpty(RecenterDevice) && RecenterButton is >= 1 and <= 32)
             environment["DIRT1VR_RECENTER_BUTTON"] = $"{RecenterDevice}|{Number(RecenterButton)}";
+        if (!string.IsNullOrEmpty(VrDevice) && VrButton is >= 1 and <= 32)
+            environment["DIRT1VR_VR_BUTTON"] = $"{VrDevice}|{Number(VrButton)}";
         return environment;
     }
     public bool LargeAddressAware { get; set; } = true;
@@ -155,6 +165,7 @@ internal sealed class LauncherSettings
         Msaa = from.Msaa;
         VrQuality = from.VrQuality;
         FovPercent = from.FovPercent;
+        NearCm = from.NearCm;
         RumblePercent = from.RumblePercent;
         RumbleEngine = from.RumbleEngine;
         Gearbox = from.Gearbox;
@@ -168,6 +179,8 @@ internal sealed class LauncherSettings
         CockpitStart = from.CockpitStart;
         StartView = from.StartView;
         SteadyCockpit = from.SteadyCockpit;
+        HideDriver = from.HideDriver;
+        HideCodriver = from.HideCodriver;
         FpsDisplay = from.FpsDisplay;
         FpsFixed = from.FpsFixed;
         HudFollow = from.HudFollow;
@@ -187,6 +200,8 @@ internal sealed class LauncherSettings
         FpsMods = from.FpsMods;
         RecenterDevice = from.RecenterDevice;
         RecenterButton = from.RecenterButton;
+        VrDevice = from.VrDevice;
+        VrButton = from.VrButton;
         LargeAddressAware = from.LargeAddressAware;
         SkipIntro = from.SkipIntro;
         BackgroundPlay = from.BackgroundPlay;

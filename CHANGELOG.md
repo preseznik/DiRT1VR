@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.12
+
+- **Hide driver** and **Hide co-driver** (VR section, off by default): your own driver's or
+  co-driver's body is left out of the cockpit in VR, for a headset view without a second pair of
+  arms. The flat screen still shows them.
+- **Cockpit near clip** (VR section, 5 cm by default; 10 = the game's own 9.5 cm): how close to your
+  eyes the cockpit is still drawn, so leaning toward a pillar or the dashboard no longer cuts it open.
+- **Stop VR** and **3D / flat** buttons in the launcher while a VR session runs: Stop VR lets the
+  headset go and DiRT goes on on the monitor; 3D / flat switches the race like the F9 key.
+- **3D / flat button** (Controls): a game controller's or wheel's button that switches the race
+  between 3D and the flat screen, as the key.
+- Before a launch the launcher asks when a controller or wheel your driving controls use isn't
+  connected.
+- When the mod's renderer did not load into DiRT (or an antivirus removed it while the game ran), the
+  launcher says so after the session.
+
 ## 0.2.11
 
 - **VR quality** presets (VR section): VR Ultra, VR High, VR Balanced, VR Medium, VR Low and

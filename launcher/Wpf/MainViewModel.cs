@@ -14,6 +14,7 @@ internal interface ILauncherView
     void ShowAbout(int tab);
     (string Name, ProfileStart Start)? AskNewGameProfile(string name, bool hasSave);
     string? AskText(string question, string text);
+    nint Handle { get; }
 }
 
 // A list entry: an id, shown readable.
@@ -103,6 +104,10 @@ internal sealed class MainViewModel : ObservableObject
         }, () => qualityUndo is not null);
         SetUpDriving = new RelayCommand(() => { if (view.EditDrivingControls()) Raise(nameof(DrivingSummary)); });
         SetRecenterButton = new AsyncCommand(CaptureRecenterButton);
+        SetVrButton = new AsyncCommand(CaptureVrButton);
+        ClearVrButton = new RelayCommand(() => { s.VrDevice = null; s.VrButton = 0; RaiseKeys(); }, () => LauncherState.VrDevice(s) is not null);
+        StopVr = new RelayCommand(() => Status = GameSession.Request("vr-stop") ? "Stop VR: the headset is let go; DiRT goes on on the monitor." : "No VR session is running.", () => busy && GameSession.RunningVr is not null);
+        ToggleVr = new RelayCommand(() => Status = GameSession.Request("vr-toggle") ? "The race switches between 3D and the flat screen." : "No VR session is running.", () => busy && GameSession.RunningVr is not null);
         ClearRecenterButton = new RelayCommand(() => { s.RecenterDevice = null; s.RecenterButton = 0; RaiseKeys(); }, () => LauncherState.RecenterDevice(s) is not null);
         OpenLogs = new RelayCommand(() => { if (LauncherState.OpenLogs() is { } problem) Status = problem; });
         Help = new RelayCommand(() => view.ShowAbout(0));
@@ -211,6 +216,7 @@ internal sealed class MainViewModel : ObservableObject
     // ---- VR view
 
     public int EyePercent { get => s.EyePercent; set => Set(s.EyePercent, value, v => s.EyePercent = v); }
+    public int NearCm { get => Math.Clamp(s.NearCm, 2, 10); set => Set(s.NearCm, value, v => s.NearCm = v); }
     public int FovPercent { get => Math.Clamp(s.FovPercent, 70, 100); set => Set(s.FovPercent, value, v => s.FovPercent = v); }
     public string EyeSizeNote { get; } = LauncherState.EyeSizeNote();
     public bool HasEyeSizeNote => EyeSizeNote.Length > 0;
@@ -226,6 +232,8 @@ internal sealed class MainViewModel : ObservableObject
         get => s.StartView == "dashboard" ? 0 : 1;
         set => Set(StartViewIndex, value, v => s.StartView = v == 0 ? "dashboard" : "head-cam");
     }
+    public bool HideDriver { get => s.HideDriver; set => Set(s.HideDriver, value, v => s.HideDriver = v); }
+    public bool HideCodriver { get => s.HideCodriver; set => Set(s.HideCodriver, value, v => s.HideCodriver = v); }
     public bool SteadyCockpit { get => s.SteadyCockpit; set => Set(s.SteadyCockpit, value, v => s.SteadyCockpit = v); }
     public bool StereoOutside { get => s.StereoOutside; set => Set(s.StereoOutside, value, v => s.StereoOutside = v); }
     public bool BackgroundPlay { get => s.BackgroundPlay; set => Set(s.BackgroundPlay, value, v => s.BackgroundPlay = v); }
@@ -288,6 +296,31 @@ internal sealed class MainViewModel : ObservableObject
     public Shortcut FpsKey { get => new(s.FpsKey, s.FpsMods); set { (s.FpsKey, s.FpsMods) = (value.Key, value.Mods); RaiseKeys(); } }
     public Shortcut ShotKey { get => new(s.ShotKey, s.ShotMods); set { (s.ShotKey, s.ShotMods) = (value.Key, value.Mods); RaiseKeys(); } }
     private string? capturing;
+    public string VrButtonText => capturingVr ?? LauncherState.VrDevice(s)?.ToString() ?? "(none)";
+    private string? capturingVr;
+    public ICommand SetVrButton { get; }
+    public ICommand ClearVrButton { get; }
+    public ICommand StopVr { get; }
+    public ICommand ToggleVr { get; }
+
+    private async Task CaptureVrButton()
+    {
+        capturingVr = "Press the button on your controller or wheel (10 s)…";
+        RaiseKeys();
+        try
+        {
+            var found = await Joysticks.Capture(TimeSpan.FromSeconds(10), CancellationToken.None);
+            if (found is not null) (s.VrDevice, s.VrButton) = (found.Device, found.Button);
+            else Status = "No button was pressed (or no controller or wheel is connected).";
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { Status = error.Message; }
+        finally
+        {
+            capturingVr = null;
+            RaiseKeys();
+        }
+    }
+
     public string RecenterButtonText => capturing ?? LauncherState.RecenterDevice(s)?.ToString() ?? "(none)";
     public string KeyHelp => LauncherState.KeyHelp(PanelKey, RecenterKey, LauncherState.RecenterDevice(s), FpsKey, ShotKey, VrKey, s.PanelPadButton);
     public string PanelPadHelp => LauncherState.PanelPadHelp;
@@ -300,7 +333,7 @@ internal sealed class MainViewModel : ObservableObject
 
     private void RaiseKeys()
     {
-        Raise(nameof(RecenterKey), nameof(PanelKey), nameof(VrKey), nameof(FpsKey), nameof(ShotKey), nameof(RecenterButtonText), nameof(KeyHelp));
+        Raise(nameof(RecenterKey), nameof(PanelKey), nameof(VrKey), nameof(FpsKey), nameof(ShotKey), nameof(RecenterButtonText), nameof(VrButtonText), nameof(KeyHelp));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -732,6 +765,7 @@ internal sealed class MainViewModel : ObservableObject
             Status = launchError = telemetryProblem;
             return;
         }
+        if (!scan && DrivingControls.MissingDevicesQuestion(view.Handle) is { } missing && !view.Confirm(missing)) return;
         Busy = SessionRunning = true;
         var progress = new Progress<string>(text => Status = text);
         try

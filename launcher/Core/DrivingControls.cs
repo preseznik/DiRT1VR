@@ -101,6 +101,40 @@ internal sealed class DrivingControls
         return problems;
     }
 
+    // ---- Before a launch: the bound devices that aren't connected
+
+    // The names of the controllers and wheels the bindings use that aren't connected now (DiRT finds
+    // a device by its name, so a wheel plugged into another port still works). Empty when the
+    // driving controls are off or every bound device is there.
+    public List<string> MissingDevices(DrivingInput input)
+    {
+        if (!Enabled) return [];
+        var connected = input.Devices.Select(d => d.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var xbox = input.Devices.Any(d => d.Xbox);
+        return Bindings.Where(b => !b.Keyboard)
+            .Where(b => b.DeviceType == "xinput_pad" ? !xbox : !connected.Contains(b.Device))
+            .Select(b => b.DeviceType == "xinput_pad" ? "Xbox controller" : b.Device)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // A question for the launcher before a launch, or null: the missing devices and what follows.
+    public static string? MissingDevicesQuestion(nint window)
+    {
+        try
+        {
+            var controls = Load();
+            if (!controls.Enabled || controls.Bindings.All(b => b.Keyboard)) return null;
+            using var input = new DrivingInput(window);
+            var missing = controls.MissingDevices(input);
+            if (missing.Count == 0) return null;
+            return $"Your driving controls use {string.Join(", ", missing)}, which {(missing.Count == 1 ? "isn't" : "aren't")} connected now: those bindings won't work in DiRT. Connect {(missing.Count == 1 ? "it" : "them")} first, or launch anyway?";
+        }
+        catch (Exception error) when (error is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null; // the check is only a help
+        }
+    }
+
     // ---- Wheel rotation
 
     // The steering bindings on a wheel (an axis of a DirectInput device), when both directions are bound to one.

@@ -610,13 +610,15 @@ bool EnsureEyes(IDirect3DDevice9* device) {
     return EnsureOn12(device);
 }
 
+bool stopRequested = false; // the launcher's Stop VR (PollRequests)
+
 void PollEvents() {
     XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
     for(unsigned i = 0; i < 64 && xrPollEvent(s.instance, &event) == XR_SUCCESS; ++i) {
         if(event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             const auto& changed = *reinterpret_cast<const XrEventDataSessionStateChanged*>(&event);
             Log("XR session state %d", changed.state);
-            if(changed.state == XR_SESSION_STATE_READY && !s.running) {
+            if(changed.state == XR_SESSION_STATE_READY && !s.running && !stopRequested) {
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
                 begin.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 s.running = Check(xrBeginSession(s.session, &begin), "begin session");
@@ -624,6 +626,7 @@ void PollEvents() {
                 if(s.running) Check(xrEndSession(s.session), "end session");
                 s.running = false;
                 s.frameBegun = false;
+                if(stopRequested) s.exiting = true; // Stop VR: not again when the runtime offers READY
             } else if(changed.state == XR_SESSION_STATE_EXITING || changed.state == XR_SESSION_STATE_LOSS_PENDING) {
                 s.exiting = true;
             }
@@ -935,13 +938,38 @@ bool ShortcutHeld(unsigned key, unsigned mods);
 // The VR key (F9 by default, no modifiers; game window in front) switches the race between 3D and
 // the flat screen.
 void PollVrKey() {
-    const bool held = ShortcutHeld(GetConfig().vrKey, GetConfig().vrMods);
+    const bool held = ShortcutHeld(GetConfig().vrKey, GetConfig().vrMods) || device_buttons::VrHeld();
     if(held && !s.vrKeyHeld && stereo::Unavailable()) Log("VR: VR key: no 3D in this session (%s)", stereo::Unavailable());
     else if(held && !s.vrKeyHeld) {
         s.flatOnly = !s.flatOnly;
         Log("VR: %s (VR key)", s.flatOnly ? "the race on the flat screen" : "the race in 3D again");
     }
     s.vrKeyHeld = held;
+}
+
+// The launcher's requests while the game runs, as files in the session's log folder (checked four
+// times a second): vr-toggle.request switches the race between 3D and the flat screen (as the VR
+// key); vr-stop.request ends VR (the headset is let go) and DiRT goes on on the monitor.
+void PollRequests() {
+    static ULONGLONG next = 0;
+    const ULONGLONG now = GetTickCount64();
+    if(now < next || !GetConfig().logDir[0]) return;
+    next = now + 250;
+    wchar_t path[MAX_PATH];
+    swprintf_s(path, L"%s\\vr-toggle.request", GetConfig().logDir);
+    if(DeleteFileW(path)) {
+        if(stereo::Unavailable()) Log("VR: 3D / flat from the launcher: no 3D in this session (%s)", stereo::Unavailable());
+        else {
+            s.flatOnly = !s.flatOnly;
+            Log("VR: %s (from the launcher)", s.flatOnly ? "the race on the flat screen" : "the race in 3D again");
+        }
+    }
+    swprintf_s(path, L"%s\\vr-stop.request", GetConfig().logDir);
+    if(DeleteFileW(path) && !stopRequested) {
+        stopRequested = true;
+        Log("VR: Stop VR from the launcher: the headset is let go, DiRT goes on on the monitor");
+        if(!s.running || !Check(xrRequestExitSession(s.session), "request exit session")) s.exiting = true;
+    }
 }
 
 // Ctrl+F (game window in front) shows or hides the frame rate display.
@@ -1249,7 +1277,13 @@ bool Prepare(IUnknown** d3d12Device, IUnknown** d3d12Queue) noexcept {
 }
 
 void OnPresent(IDirect3DDevice9* device) noexcept {
-    if(!s.prepared || s.failed || s.exiting) return;
+    if(!s.prepared || s.failed) return;
+    if(s.exiting) {
+        // The runtime ended the session (or Stop VR did): let the headset go once; DiRT goes on flat.
+        if(stopRequested) Shutdown();
+        return;
+    }
+    PollRequests();
     PollEvents();
     if(!s.running) return;
     if(s.frameBegun) EndFrame(device);
