@@ -31,7 +31,7 @@ internal sealed class AboutForm : Form
         var content = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Dock = DockStyle.Top };
         content.Controls.Add(new PictureBox
         {
-            Image = Theme.Logo, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(150, 150), AccessibleName = "DiRT 1 VR",
+            Image = Theme.Wordmark, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(255, 40), AccessibleName = "DiRT 1 VR",
             AccessibleRole = AccessibleRole.Graphic, Tag = "keep",
         });
         content.Controls.Add(new Label

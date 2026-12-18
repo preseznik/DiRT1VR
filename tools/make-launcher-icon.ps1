@@ -1,6 +1,6 @@
 # Encodes the badge artwork (launcher/assets/DiRT1VR.png, 1254 px, transparent) as the launcher's
-# multi-resolution Windows icon (PNG-backed ICO, 16-256 px, as DiRT2VR, DiRT3VR and GRID2VR) and the
-# 512 px logo the launcher windows show.
+# multi-resolution Windows icon (PNG-backed ICO, 16-256 px, as DiRT2VR, DiRT3VR and GRID2VR).
+# The windows show the one-line wordmark instead (launcher/assets/DiRT1VR-wordmark.png).
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $assets = Join-Path (Split-Path $PSScriptRoot -Parent) 'launcher\assets'
@@ -16,9 +16,6 @@ function Resize-Badge([int]$size) {
     $bitmap
 }
 try {
-    $logo = Resize-Badge 512
-    try { $logo.Save((Join-Path $assets 'DiRT1VR-logo.png'), [Drawing.Imaging.ImageFormat]::Png) } finally { $logo.Dispose() }
-
     $images = foreach ($size in @(16, 24, 32, 48, 64, 128, 256)) {
         $bitmap = Resize-Badge $size
         $stream = [IO.MemoryStream]::new()

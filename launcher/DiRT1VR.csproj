@@ -38,10 +38,10 @@
     <Using Include="System.IO" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The badge: the WPF windows' logo (a pack resource) and, for the classic look, the logo and
-         the forms' icon (embedded resources). -->
-    <Resource Include="assets\DiRT1VR-logo.png" />
-    <EmbeddedResource Include="assets\DiRT1VR-logo.png" LogicalName="DiRT1VR.logo.png" />
+    <!-- The one-line wordmark: the WPF windows' (a pack resource) and the classic look's (embedded),
+         and the badge icon of the classic forms (embedded). -->
+    <Resource Include="assets\DiRT1VR-wordmark.png" />
+    <EmbeddedResource Include="assets\DiRT1VR-wordmark.png" LogicalName="DiRT1VR.wordmark.png" />
     <EmbeddedResource Include="assets\DiRT1VR.ico" LogicalName="DiRT1VR.icon.ico" />
     <None Remove="assets\**" />
   </ItemGroup>

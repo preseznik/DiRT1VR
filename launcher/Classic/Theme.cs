@@ -31,10 +31,10 @@ internal static class Theme
 
     public static int Px(Control control, int value) => (int)Math.Round(value * control.DeviceDpi / 96.0);
 
-    // The badge (launcher\assets): the logo in the masthead and About, and every form's icon.
-    private static Image? logo;
+    // launcher\assets: the one-line wordmark in the masthead and About, and the badge as every form's icon.
+    private static Image? wordmark;
     private static Icon? icon;
-    public static Image Logo => logo ??= Image.FromStream(Resource("DiRT1VR.logo.png"));
+    public static Image Wordmark => wordmark ??= Image.FromStream(Resource("DiRT1VR.wordmark.png"));
     public static Icon AppIcon => icon ??= new Icon(Resource("DiRT1VR.icon.ico"));
     private static Stream Resource(string name) =>
         typeof(Theme).Assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing resource {name}");
@@ -194,13 +194,15 @@ internal sealed class Masthead : Panel
         g.FillPolygon(red, band);
         g.SmoothingMode = SmoothingMode.None;
         using var small = Theme.Body(9.5f, FontStyle.Bold);
-        TextRenderer.DrawText(g, kicker.ToUpperInvariant(), small, new Rectangle(P(106), top + P(4), P(440), P(26)),
+        TextRenderer.DrawText(g, kicker.ToUpperInvariant(), small, new Rectangle(P(18), top + P(4), P(520), P(26)),
             on ? Theme.Light : SystemColors.HighlightText, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
         g.FillRectangle(ink, 0, Height - P(4), Width, P(4));
-        // The badge over the rules and the band, at the left.
+        // The wordmark where the name was, above the band.
+        var mark = Theme.Wordmark;
+        var height = P(40);
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.DrawImage(Theme.Logo, new Rectangle(P(10), P(1), P(90), P(90)));
+        g.DrawImage(mark, new Rectangle(P(14), P(12), height * mark.Width / mark.Height, height));
     }
 }
 
