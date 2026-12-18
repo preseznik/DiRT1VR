@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.9
+
+- Force feedback wheels: **Wheel weight** (the steering forces and friction) and **Wheel
+  vibration** (bumps, surfaces, impacts), 0-200 % of the game's own, under Controls. DiRT reads a
+  changed copy of forcefeedback\devicesetup.xml; the game folder is not changed. The driving
+  controls' Test force feedback button tries a wheel's force.
+- **Gearbox** for every race (automatic, manual or your profile's), now under Controls (it was the
+  direct start's only). DiRT 1 has only these two (no clutch or H-pattern).
+- Driving controls: **Wheel rotation** (your wheel's rotation and the one you want in DiRT, e.g.
+  540° of 900°: sets the steering's saturation so DiRT reaches full lock there) and **Saved sets**
+  (Save as…, Load, Delete: named copies of your bindings, e.g. one for the wheel, one for the
+  controller), in both looks.
+
 ## 0.2.8
 
 - Controller rumble from the **engine** (stronger as it revs, a pulse at the limiter) and from
