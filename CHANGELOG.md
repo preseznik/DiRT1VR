@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.5
+
+- Your co-driver (and driver) keep their full detail when you look at them in VR. DiRT hands
+  the in-car characters their detail from a budget ranked by their size on the game's own
+  forward-looking screen, so a co-driver beside you mostly got a coarse model. It also drew a
+  character's detailed model only inside that forward view. In 3D your own crew now always has its
+  best model, as does any character within 30 m (until 40 m), and the characters are drawn for
+  your head's view, as the cars and the trackside detail are. DiRT still leaves out your driver's
+  body in the dashboard view, as it always has.
+- Development: tools/car-check.ps1 -Rally [-StartView dashboard] runs a rally raid (Otay Valley,
+  VW Touareg, driver and co-driver) with the head sweeping round and checks that the crew, whenever
+  in an eye's view, is drawn at its best model; with the fix off (-Control) it fails (the co-driver
+  is below its best model every time).
+
 ## 0.2.4
 
 - Opponent cars no longer vanish beside or behind you. The 0.2.2 fix covered only how detailed

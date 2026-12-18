@@ -80,6 +80,16 @@ constexpr build::Site kApplyLods[build::Count] = {{0x825020, "51 53 8b d9 8b 43 
 // CarModel's view test (vtable 0xAE7230 slot +0x28; thiscall(scene, context), ret 8): shows the
 // car's model when its bounds (+0x80) are inside the context's frustum (+0x30), hides it otherwise.
 constexpr build::Site kCarViewTest[build::Count] = {{0x780C70, "53 56 8b f1 57 8b 7c 24 14 8d 86 80 00 00 00"}};
+// InCarCharacterModelNode's visit in a pass (vtable slot +0x28, thiscall(a, context), ret 8): in
+// the main pass (0x400) it puts the character's model (level +0x154 of the 5 at +0x140) into the
+// draw list only when its bounds (+0x80) are inside the context's frustum (+0x30), the game's
+// forward view: a co-driver you turn your head to was left to the car's coarse interior.
+constexpr build::Site kCharacterVisit[build::Count] = {{0x6EEFA0, "56 8b f1 80 7e 3e 00 75 08"}};
+// InCarCharacters' detail choice (thiscall(view), ret 4): ranks the characters (list +0xC8..+0xCC,
+// the player's co-driver +0xF4 and driver +0xF8) by size on screen and hands out levels 0-4
+// from a per-level budget (+0x290 + set * 0x14, set +0x380), then sets each (0x6EAA60).
+constexpr build::Site kCharacterLods[build::Count] = {{0x6FB210, "55 8b ec 83 e4 f0 81 ec 44 01 00 00 53 56 57"}};
+constexpr uintptr_t kCharacterSetLevel = 0x6EAA60; // thiscall(level), ret 4
 #ifdef DIRT1VR_TEST_HOOKS
 // Test builds: a geometry node's visit in a pass (vtable 0xB11DD8 slot +0x28; thiscall(a, context),
 // ret 8): when enabled (+0x3E) it hands its renderable (+0xE0) to the pass's draw list.
@@ -138,6 +148,9 @@ using ApplyLodsFn = void(__fastcall*)(void* self, void* edx);
 ApplyLodsFn realApplyLods{};
 using CarViewTestFn = uint32_t(__fastcall*)(void* self, void* edx, void* scene, BYTE* context);
 CarViewTestFn realCarViewTest{};
+CarViewTestFn realCharacterVisit{};
+using CharacterLodsFn = uint32_t(__fastcall*)(void* self, void* edx, void* view);
+CharacterLodsFn realCharacterLods{};
 ULONGLONG lastStereoTick = 0;   // GetTickCount64 of the last frame drawn per eye
 unsigned lodWidened = 0;
 BYTE* cullCamera{};        // the race's main camera of the last stereo frame (the scene's culling)
@@ -650,6 +663,17 @@ ULONGLONG headViewTick = 0;
 unsigned headViewTests = 0;
 
 #ifdef DIRT1VR_TEST_HOOKS
+// The crew check (with the car check): in each stereo frame, did the main pass draw the player's
+// driver and co-driver, at which level, and were they in an eye's view.
+struct CrewCheck {
+    const BYTE* node[2]{};       // the player's co-driver (+0xF4) and driver (+0xF8) (InCarCharacterModelNode)
+    bool drawn[2]{};
+    int level[2]{-1, -1};
+    unsigned long long inView = 0, notDrawn = 0, frames = 0, notBest = 0;
+    int details = 0;
+} crewCheck;
+#endif
+#ifdef DIRT1VR_TEST_HOOKS
 // ---- the car check (test builds; DIRT1VR_TEST_CAR_CHECK=1) ----
 // Per frame and per eye, for every opponent: is it inside the eye's view, did the race camera's main
 // pass put its model into the draw list (both eyes draw that list), and at which level. Failures: a
@@ -755,6 +779,39 @@ void CheckCars(const float* headWorld) {
                 car[0x1EC], carCheck.tests, *reinterpret_cast<const int*>(manager + 0xAA4 + i * 4));
         }
     }
+    // The crew: inside an eye's view (two frames running), drawn by the main pass at the best level.
+    for(int k = 0; k < 2; ++k) {
+        static bool crewSeen[2]{};
+        const BYTE* node = crewCheck.node[k];
+        if(!node || !node[0x3E]) continue; // none, or turned off by the game (the driver in the dashboard view)
+        ++crewCheck.frames;
+        // The node's origin is at the seat: test the shoulders and head, 1.1 m up its up axis (+0x90).
+        const float* origin = reinterpret_cast<const float*>(node + 0xB0);
+        const float* up = reinterpret_cast<const float*>(node + 0x90);
+        const float p[3] = {origin[0] + 1.1f * up[0], origin[1] + 1.1f * up[1], origin[2] + 1.1f * up[2]};
+        bool seen = false;
+        for(int e = 0; e < 2 && !seen; ++e) {
+            const float* w = eyeWorlds[e];
+            const float d[3] = {p[0] - w[12], p[1] - w[13], p[2] - w[14]};
+            const float x = d[0] * w[0] + d[1] * w[1] + d[2] * w[2], y = d[0] * w[4] + d[1] * w[5] + d[2] * w[6];
+            const float z = -(d[0] * w[8] + d[1] * w[9] + d[2] * w[10]);
+            seen = z > 0.2f && x >= eyes[e].tanLeft * z && x <= eyes[e].tanRight * z && y >= eyes[e].tanDown * z && y <= eyes[e].tanUp * z;
+        }
+        const bool before = crewSeen[k];
+        crewSeen[k] = seen;
+        if(seen && before) {
+            ++crewCheck.inView;
+            int best = 0;
+            while(best < 5 && !*reinterpret_cast<void* const*>(node + 0x140 + best * 4)) ++best;
+            const char* failure = !crewCheck.drawn[k] ? "not drawn" : crewCheck.level[k] != best ? "not best" : nullptr;
+            if(!crewCheck.drawn[k]) ++crewCheck.notDrawn;
+            else if(crewCheck.level[k] != best) ++crewCheck.notBest;
+            if(failure && crewCheck.details++ < 20)
+                Log("crew check: frame %ld %s %s (level %d, best %d)", GetCounters().presents, k ? "driver" : "co-driver", failure, crewCheck.level[k], best);
+        }
+        crewCheck.drawn[k] = false;
+        crewCheck.level[k] = -1;
+    }
     memset(carCheck.queued, 0, sizeof carCheck.queued);
     carCheck.passSeen = false;
     carCheck.tests = 0;
@@ -762,6 +819,8 @@ void CheckCars(const float* headWorld) {
         carCheck.logTick = GetTickCount64();
         Log("car check: frames %llu (no main pass %llu), cars in an eye's view (2 frames) %llu, not drawn %llu; within 28 m %llu, not best %llu, changed %llu",
             carCheck.frames, carCheck.noPass, carCheck.inView, carCheck.notDrawn, carCheck.nearby, carCheck.notBest, carCheck.changed);
+        Log("crew check: frames %llu, driver or co-driver in an eye's view (2 frames) %llu, not drawn %llu, not best %llu",
+            crewCheck.frames, crewCheck.inView, crewCheck.notDrawn, crewCheck.notBest);
     }
 }
 #endif
@@ -782,6 +841,77 @@ uint32_t __fastcall HookCarViewTest(void* self, void*, void* scene, BYTE* contex
         return result;
     }
     return realCarViewTest(self, nullptr, scene, context);
+}
+
+// Characters within this distance of the camera, and the player's own crew, keep their best model.
+uint32_t __fastcall HookCharacterLods(void* self, void*, void* view) {
+    const uint32_t result = realCharacterLods(self, nullptr, view);
+    BYTE* manager = static_cast<BYTE*>(self);
+#ifdef DIRT1VR_TEST_HOOKS
+    for(int k = 0; k < 2; ++k)
+        if(const BYTE* entry = *reinterpret_cast<BYTE* const*>(manager + 0xF4 + k * 4)) crewCheck.node[k] = *reinterpret_cast<BYTE* const*>(entry + 0x14);
+#endif
+    if(noCarFix || !GetConfig().carLod || GetTickCount64() - lastStereoTick > 1000) return result;
+    BYTE** begin = *reinterpret_cast<BYTE***>(manager + 0xC8);
+    BYTE** end = *reinterpret_cast<BYTE***>(manager + 0xCC);
+    if(!begin || end < begin || end - begin > 64) return result;
+    const BYTE* codriver = *reinterpret_cast<BYTE* const*>(manager + 0xF4);
+    const BYTE* driver = *reinterpret_cast<BYTE* const*>(manager + 0xF8);
+    const float* cameraAt = carManager ? reinterpret_cast<const float*>(static_cast<BYTE*>(carManager) + 0xA90) : nullptr;
+    static const BYTE* close[64]{};
+    int raised = 0;
+    for(BYTE** it = begin; it < end; ++it) {
+        BYTE* entry = *it;
+        BYTE* node = entry ? *reinterpret_cast<BYTE**>(entry + 0x14) : nullptr;
+        if(!node) continue;
+        const size_t i = size_t(it - begin);
+        bool keep = entry == driver || entry == codriver;
+        if(!keep && cameraAt) {
+            const float* at = reinterpret_cast<const float*>(node + 0xB0); // its world matrix (+0x80), position row
+            float squared = 0;
+            for(int k = 0; k < 3; ++k) squared += (at[k] - cameraAt[k]) * (at[k] - cameraAt[k]);
+            const float range = close[i] == entry ? 40.0f : 30.0f;
+            keep = std::isfinite(squared) && squared <= range * range;
+            close[i] = keep ? entry : nullptr;
+        }
+        if(!keep) continue;
+        int best = 0;
+        while(best < 5 && !*reinterpret_cast<void**>(node + 0x140 + best * 4)) ++best;
+        if(best >= 5 || *reinterpret_cast<const int*>(node + 0x154) == best) continue;
+        reinterpret_cast<void(__fastcall*)(void*, void*, int)>(kCharacterSetLevel)(node, nullptr, best);
+        *reinterpret_cast<int*>(entry + 0x28) = best;
+        ++raised;
+    }
+    static unsigned logged = 0;
+    if(raised && logged++ == 0) Log("stereo: your driver and co-driver (and characters within 30 m) keep their best model in VR");
+    return result;
+}
+
+// The characters' own view test in the main pass: the head's view, as for the cars.
+uint32_t __fastcall HookCharacterVisit(void* self, void*, void* a, BYTE* context) {
+    BYTE* cam = context ? *reinterpret_cast<BYTE**>(context + 0x24) : nullptr;
+    const bool main = cam && cam == headViewCamera && *reinterpret_cast<const int*>(context + 0x28) == 0x400;
+    uint32_t result;
+    if(!noCarFix && main && GetTickCount64() - headViewTick <= 500 && GetTickCount64() - lastStereoTick <= 1000) {
+        alignas(16) float saved[16];
+        memcpy(saved, context + 0x30, sizeof saved);
+        memcpy(context + 0x30, headViewProjection, sizeof saved);
+        result = realCharacterVisit(self, nullptr, a, context);
+        memcpy(context + 0x30, saved, sizeof saved);
+        static unsigned logged = 0;
+        if(logged++ == 0) Log("stereo: the in-car characters are drawn for the head's view (not the game's forward view)");
+    } else {
+        result = realCharacterVisit(self, nullptr, a, context);
+    }
+#ifdef DIRT1VR_TEST_HOOKS
+    if(main)
+        for(int k = 0; k < 2; ++k)
+            if(self == crewCheck.node[k]) {
+                crewCheck.drawn[k] = static_cast<const BYTE*>(self)[0x3D] != 0;
+                crewCheck.level[k] = *reinterpret_cast<const int*>(static_cast<const BYTE*>(self) + 0x154);
+            }
+#endif
+    return result;
 }
 
 uint32_t __fastcall HookSelectLods(void* self, void*, const float* viewProjection, float fov, float farPlane, uint32_t a, uint32_t b) {
@@ -1119,6 +1249,10 @@ void Install() noexcept {
         realApplyLods = nullptr;
     if(!HookSite(ForBuild(kCarViewTest), "CarModel view test", reinterpret_cast<void*>(&HookCarViewTest), &realCarViewTest))
         realCarViewTest = nullptr;
+    if(!HookSite(ForBuild(kCharacterVisit), "InCarCharacterModelNode visit", reinterpret_cast<void*>(&HookCharacterVisit), &realCharacterVisit))
+        realCharacterVisit = nullptr;
+    if(!HookSite(ForBuild(kCharacterLods), "InCarCharacters detail choice", reinterpret_cast<void*>(&HookCharacterLods), &realCharacterLods))
+        realCharacterLods = nullptr;
 #ifdef DIRT1VR_TEST_HOOKS
     if(char v[4]{}; GetEnvironmentVariableA("DIRT1VR_TEST_CAR_CHECK", v, 4) && v[0] == '1' && realCarViewTest &&
        HookSite(ForBuild(kGeometryVisit), "geometry visit (car check)", reinterpret_cast<void*>(&HookGeometryVisit), &realGeometryVisit))
