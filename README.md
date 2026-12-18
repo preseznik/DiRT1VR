@@ -4,8 +4,8 @@ Play Colin McRae: DiRT (2007) in a VR headset through OpenXR. Built the same way
 a `d3d9.dll` proxy runs the game's Direct3D 9 on Windows' D3D9On12, on the headset's adapter, and
 a private D3D11 device owns the OpenXR session.
 
-**Status: early (0.1.5).** Menus are shown on a flat virtual screen in the headset; in a race the
-scene is drawn once per eye with head tracking in the cockpit (tested on xr-sim), races start in
+**Status: early (0.2.14).** Menus are shown on a flat virtual screen in the headset; in a race the
+scene is drawn once per eye with head tracking in the cockpit, races start in
 the cockpit (helmet view by default, or the dashboard view) with a steady cockpit camera, and the race HUD and the race menus are a panel in
 the cockpit. Chase cameras and replays are shown on the flat screen. Tab opens an in-game VR settings panel. In VR the game runs at the headset's eye size whatever its resolution setting, and the
 launcher puts the user's setting back after the session (see [Roadmap](#roadmap)).
@@ -85,7 +85,7 @@ VR view), **HUD & screens** (Race HUD, Menu screen, Seat positions), **Controls*
 Telemetry) and **Setup** (Profiles, Logs, Updates, Launcher). Launch VR and Launch are always at the bottom.
 **Setup → Launcher → Look** chooses the window from the next start: Modern (WPF, the default) or
 Classic (the earlier WinForms window, same settings); `DiRT1VR.exe --classic` or `--modern` chooses
-for one start. Screenshots of every page are in [docs/launcher/wpf](docs/launcher/wpf).
+for one start.
 
 | Section | Settings |
 | --- | --- |
@@ -149,12 +149,7 @@ tools\build.ps1            # MinHook + OpenXR-SDK (pinned, verified), the 32-bit
 tools\build.ps1 -NativeOnly
 ```
 
-Tests (local, xr-sim): `tools\dev-run.ps1` runs the test renderer straight in the game folder;
-`tools\e2e-launch.ps1 [-Race]` runs the packaged launcher end to end (VR start, picture, race with
-stereo and HUD, clean restore); `tools\verify-package.ps1` checks a release (package.ps1 runs it);
-`tools\car-check.ps1 [-Control]` checks the opponent cars in a full CORR field with the head
-sweeping round (every car in an eye's view drawn, every car within 28 m at its best model);
-`-Rally [-StartView dashboard]` checks the driver and co-driver in a rally raid the same way.
+`tools\verify-package.ps1` checks a release (package.ps1 runs it).
 
 The renderer lands in `build\native\bin\d3d9.dll` and is copied next to the launcher as `renderer\d3d9.dll`.
 
