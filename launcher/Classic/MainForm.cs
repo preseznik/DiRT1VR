@@ -17,6 +17,13 @@ internal sealed class MainForm : Form
     private readonly ValueSlider rumbleBraking = new(0, 100, 5, "%");
     private readonly ComboBox msaa = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "The game's setting", "Off", "2x", "4x" } };
     private readonly Label eyeSize = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
+    private readonly ComboBox vrQuality = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "VR quality" };
+    private readonly Label qualityNote = new() { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = SystemColors.GrayText };
+    private readonly Label qualityStatus = new() { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = SystemColors.GrayText };
+    private readonly Label lastSession = new() { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = SystemColors.GrayText };
+    private readonly Button undoQuality = new() { Text = "Undo", AutoSize = true, Enabled = false };
+    private (string Preset, int Eye)? qualityUndo;
+    private bool fillingQuality;
     private readonly ValueSlider screenDistance = new(50, 1000, 10, "cm");
     private readonly ValueSlider screenWidth = new(50, 1000, 10, "cm");
     private readonly ValueSlider screenHeight = new(-200, 200, 5, "cm");
@@ -187,6 +194,50 @@ internal sealed class MainForm : Form
         Row(view, "Field of view", fovPercent, "100 % is the headset's whole view. Less leaves the edges black and draws smaller eye images: faster.");
         Row(view, "Antialiasing", msaa, "MSAA for VR sessions (the game's own setting is put back after play). Off or 2x is much faster at the headset's eye size.");
         Span(view, eyeSize);
+        vrQuality.Items.Add("The game's own settings");
+        foreach (var preset in GraphicsQuality.Presets) vrQuality.Items.Add(preset.Label);
+        Row(view, "VR quality", vrQuality, "A graphics preset for VR sessions, from DiRT's own presets (motion blur off). Written into DiRT's settings for the session and put back after play; the monitor keeps DiRT's own.");
+        Span(view, qualityNote);
+        var recommend = new Button { Text = "Recommend for this PC", AutoSize = true };
+        var qualityButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        qualityButtons.Controls.AddRange([recommend, undoQuality]);
+        Span(view, qualityButtons);
+        Span(view, qualityStatus);
+        Span(view, lastSession);
+        ShowLastSession();
+        vrQuality.SelectedIndexChanged += (_, _) =>
+        {
+            if (fillingQuality) return;
+            var chosen = vrQuality.SelectedIndex <= 0 ? "" : GraphicsQuality.Presets[vrQuality.SelectedIndex - 1].Id;
+            if (chosen == settings.VrQuality) return;
+            qualityUndo = (settings.VrQuality, eyePercent.Value);
+            settings.VrQuality = chosen;
+            qualityStatus.Text = "";
+            ShowQuality();
+        };
+        recommend.Click += (_, _) =>
+        {
+            settings.EyePercent = eyePercent.Value;
+            ShowLastSession();
+            var advice = Recommendation.For(LastVrSession.Load(), settings);
+            if (advice.Changes)
+            {
+                qualityUndo = (settings.VrQuality, eyePercent.Value);
+                settings.VrQuality = advice.Preset;
+                eyePercent.Value = settings.EyePercent = advice.EyePercent;
+            }
+            qualityStatus.Text = advice.Reason + (advice.Changes ? " (Undo puts the settings back.)" : "");
+            ShowQuality();
+        };
+        undoQuality.Click += (_, _) =>
+        {
+            if (qualityUndo is not { } undo) return;
+            qualityUndo = null;
+            settings.VrQuality = undo.Preset;
+            eyePercent.Value = settings.EyePercent = undo.Eye;
+            qualityStatus.Text = "Undone: the VR quality and resolution are back.";
+            ShowQuality();
+        };
         Row(view, "Game window in 3D shows", mirror, "What the game window on the monitor shows while the race is in 3D.");
         Span(view, cockpitStart, "Races start in the cockpit view chosen below; the game's own saved camera is left as it is.");
         Row(view, "Cockpit view", startView, "Helmet (the default): the driver's view with the arms on the steering wheel. Dashboard: the driver's seat without the helmet, closer to the wheel.");
@@ -716,8 +767,22 @@ internal sealed class MainForm : Form
         }
     }
 
+    private void ShowQuality()
+    {
+        fillingQuality = true;
+        vrQuality.SelectedIndex = GraphicsQuality.Find(settings.VrQuality) is { } preset ? GraphicsQuality.Rank(preset.Id) + 1 : 0;
+        fillingQuality = false;
+        qualityNote.Text = GraphicsQuality.Find(settings.VrQuality) is { } p
+            ? GraphicsQuality.Describe(p) + " Written into DiRT's settings for VR sessions only; put back after play."
+            : "DiRT's own graphics settings (its Options menu) in VR too.";
+        undoQuality.Enabled = qualityUndo is not null;
+    }
+
+    private void ShowLastSession() => lastSession.Text = LastVrSession.Load()?.Describe() ?? "No measured VR session yet.";
+
     private void ShowValues()
     {
+        ShowQuality();
         eyePercent.Value = settings.EyePercent;
         fovPercent.Value = Math.Clamp(settings.FovPercent, 70, 100);
         rumblePercent.Value = Math.Clamp(settings.RumblePercent, 100, 400);
@@ -1044,6 +1109,7 @@ internal sealed class MainForm : Form
         finally
         {
             if (!scan) dsScan.Enabled = true;
+            ShowLastSession();
             // What the in-game settings panel saved during the session.
             if (settings.MergePanel())
             {

@@ -26,7 +26,7 @@ bool background = false;
 void __fastcall HookSetPaused(void* window, void*, uint32_t paused) {
     if((paused & 0xFF) && (GetConfig().vr || background || direct_start::Walking())) {
         if(++refused <= 5)
-            Log("window: the game asked to pause (window move/size, from %08x); %s keeps it running",
+            Log("window: the game asked to pause (its window moved, sized or behind another window; from %08x); %s keeps it running",
                 unsigned(uintptr_t(_ReturnAddress())), GetConfig().vr ? "VR" : background ? "background play" : "the direct start");
         paused = 0;
     }

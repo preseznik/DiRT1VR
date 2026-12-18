@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.11
+
+- **VR quality** presets (VR section): VR Ultra, VR High, VR Balanced, VR Medium, VR Low and
+  Potato / Low-End, or the game's own settings (the default). They come from DiRT's own presets
+  with motion blur off, and are written into DiRT's graphics settings for VR sessions only (put back
+  after play, as the antialiasing).
+- **Recommend for this PC**: sets the VR quality and resolution from the last VR session's measured
+  frame rate (GPU-limited: a lower resolution; CPU-limited: a lighter preset; holding the headset
+  rate with the GPU under 70 %: a sharper resolution). **Undo** puts them back.
+- The launcher shows the last VR session: FPS median and low against the headset's rate, GPU load,
+  what limited it, the eye size and the graphics card. The mod writes performance-summary.json into
+  each VR session's log folder.
+- Background play: logs DiRT's sound buffers (DiRT 1 plays through OpenAL).
+
 ## 0.2.10
 
 - **Keep running behind other windows** (on by default, next to Skip the intro movie): DiRT keeps

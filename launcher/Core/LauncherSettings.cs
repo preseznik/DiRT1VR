@@ -13,6 +13,7 @@ internal sealed class LauncherSettings
     public bool ScreenFollow { get; set; }
     // VR antialiasing: -1 the game's own setting, 0 off, 2, 4 (MSAA for the session only).
     public int Msaa { get; set; } = -1;
+    public string VrQuality { get; set; } = ""; // a GraphicsQuality preset for VR sessions; "": the game's own settings
     // Field of view, percent of the headset's (70..100): less is drawn at the edges, faster.
     public int FovPercent { get; set; } = 100;
     // Controller rumble strength, percent of the game's own (100..400).
@@ -88,6 +89,10 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
+        // The VR quality (GameSession writes it into the game's settings for the session) and its key,
+        // which the renderer copies into its performance summary (Recommend for this PC).
+        if (GraphicsQuality.Find(VrQuality) is { } quality) environment["DIRT1VR_VR_QUALITY"] = quality.Id;
+        environment["DIRT1VR_QUALITY_KEY"] = GraphicsQuality.Key(this);
         environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
         environment["DIRT1VR_RUMBLE_ENGINE"] = Number(Math.Clamp(RumbleEngine, 0, 100));
         environment["DIRT1VR_RUMBLE_BRAKING"] = Number(Math.Clamp(RumbleBraking, 0, 100));
@@ -148,6 +153,7 @@ internal sealed class LauncherSettings
         ScreenCurvePercent = from.ScreenCurvePercent;
         ScreenFollow = from.ScreenFollow;
         Msaa = from.Msaa;
+        VrQuality = from.VrQuality;
         FovPercent = from.FovPercent;
         RumblePercent = from.RumblePercent;
         RumbleEngine = from.RumbleEngine;

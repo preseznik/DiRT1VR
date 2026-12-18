@@ -91,6 +91,16 @@ internal sealed class MainViewModel : ObservableObject
         BrowseRuntime = new RelayCommand(ChooseRuntimeManifest);
         ResetSelectedSeats = new RelayCommand(() => ResetSeats(SelectedSeats.Select(seat => seat.Car).ToList()), () => SelectedSeats.Count > 0);
         ResetAllSeats = new RelayCommand(() => ResetSeats(SeatPositions.Load().Select(seat => seat.Car).ToList()), () => SeatsListed);
+        Recommend = new RelayCommand(RecommendNow);
+        UndoQuality = new RelayCommand(() =>
+        {
+            if (qualityUndo is not { } undo) return;
+            qualityUndo = null;
+            s.VrQuality = undo.Preset;
+            s.EyePercent = undo.Eye;
+            QualityStatus = "Undone: the VR quality and resolution are back.";
+            Raise(nameof(QualityIndex), nameof(QualityNote), nameof(EyePercent), nameof(CanUndoQuality));
+        }, () => qualityUndo is not null);
         SetUpDriving = new RelayCommand(() => { if (view.EditDrivingControls()) Raise(nameof(DrivingSummary)); });
         SetRecenterButton = new AsyncCommand(CaptureRecenterButton);
         ClearRecenterButton = new RelayCommand(() => { s.RecenterDevice = null; s.RecenterButton = 0; RaiseKeys(); }, () => LauncherState.RecenterDevice(s) is not null);
@@ -597,6 +607,48 @@ internal sealed class MainViewModel : ObservableObject
     // ---- Commands
 
     public ICommand LaunchVr { get; }
+
+    // ---- VR graphics quality (GraphicsQuality): a preset, Recommend for this PC, Undo, the last VR session
+
+    private (string Preset, int Eye)? qualityUndo;
+    private string qualityStatus = "";
+    private LastVrSession? LastSession { get; set; } = LastVrSession.Load();
+    public ICommand Recommend { get; }
+    public ICommand UndoQuality { get; }
+    public bool CanUndoQuality => qualityUndo is not null;
+    public IReadOnlyList<string> QualityChoices { get; } = ["The game's own settings", .. GraphicsQuality.Presets.Select(p => p.Label)];
+    public int QualityIndex
+    {
+        get => GraphicsQuality.Find(s.VrQuality) is { } p ? GraphicsQuality.Rank(p.Id) + 1 : 0;
+        set
+        {
+            if (value == QualityIndex || value < 0) return;
+            qualityUndo = (s.VrQuality, s.EyePercent);
+            s.VrQuality = value == 0 ? "" : GraphicsQuality.Presets[value - 1].Id;
+            QualityStatus = "";
+            Raise(nameof(QualityIndex), nameof(QualityNote), nameof(CanUndoQuality));
+        }
+    }
+    public string QualityNote => GraphicsQuality.Find(s.VrQuality) is { } p
+        ? GraphicsQuality.Describe(p) + " Written into DiRT's settings for VR sessions only; put back after play."
+        : "DiRT's own graphics settings (its Options menu) in VR too.";
+    public string QualityStatus { get => qualityStatus; private set => Set(ref qualityStatus, value); }
+    public string LastSessionText => LastSession?.Describe() ?? "No measured VR session yet.";
+
+    private void RecommendNow()
+    {
+        LastSession = LastVrSession.Load();
+        Raise(nameof(LastSessionText));
+        var advice = Recommendation.For(LastSession, s);
+        if (advice.Changes)
+        {
+            qualityUndo = (s.VrQuality, s.EyePercent);
+            s.VrQuality = advice.Preset;
+            s.EyePercent = advice.EyePercent;
+            Raise(nameof(QualityIndex), nameof(QualityNote), nameof(EyePercent), nameof(CanUndoQuality));
+        }
+        QualityStatus = advice.Reason + (advice.Changes ? " (Undo puts the settings back.)" : "");
+    }
     public ICommand LaunchFlat { get; }
     public ICommand Scan { get; }
     public ICommand Restore { get; }
@@ -702,6 +754,8 @@ internal sealed class MainViewModel : ObservableObject
                 RaiseSettings();
             }
             ShowSeats();
+            LastSession = LastVrSession.Load();
+            Raise(nameof(LastSessionText));
             Recheck();
             // The race may have unlocked more, or DiRT made its first save.
             if (!scan) { LoadDirectStart(); ShowGameProfiles(null); }

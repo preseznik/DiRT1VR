@@ -18,6 +18,7 @@ bool gdiplusReady{};
 
 std::atomic<ULONGLONG> shownTick{0};
 std::atomic<double> gpuPercent{-1}, gpuMs{-1};
+std::atomic<bool> always{false}; // the VR session's performance summary keeps the GPU load sampled
 bool Shown() noexcept { return GetTickCount64() - shownTick.load() < 2000; }
 
 // The GPU's load: Windows' "GPU Engine" counters of the 3D engines (one instance per process and
@@ -39,7 +40,7 @@ DWORD WINAPI GpuWatch(void*) {
     std::vector<BYTE> buffer;
     for(;;) {
         Sleep(1000);
-        if(!Shown()) { gpuPercent = -1; continue; }
+        if(!Shown() && !always) { gpuPercent = -1; continue; }
         if(PdhCollectQueryData(query) != ERROR_SUCCESS) continue;
         DWORD size = 0, count = 0;
         if(PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count, nullptr) != PDH_MORE_DATA) continue;
@@ -129,11 +130,18 @@ void Collect(FrameQueries& f) {
 }
 }
 
-void Touch() noexcept {
-    static std::atomic<bool> watching{false};
-    shownTick = GetTickCount64();
+std::atomic<bool> watching{false};
+void Watch() {
     if(!watching.exchange(true))
         if(HANDLE thread = CreateThread(nullptr, 0, &GpuWatch, nullptr, 0, nullptr)) CloseHandle(thread);
+}
+void Touch() noexcept {
+    shownTick = GetTickCount64();
+    Watch();
+}
+void KeepWatching() noexcept {
+    always = true;
+    Watch();
 }
 double GpuPercent() noexcept { return gpuPercent.load(); }
 double GpuMs() noexcept { return Shown() ? gpuMs.load() : -1; }

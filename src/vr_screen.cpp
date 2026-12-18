@@ -28,6 +28,7 @@
 
 using Microsoft::WRL::ComPtr;
 
+namespace dirt1vr::perf_summary { void OnXrFrame(long long periodNs, bool stereoFrame, double waitedMs, unsigned width, unsigned height) noexcept; }
 namespace dirt1vr::screenshot { bool Take(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, ID3D11Texture2D*) noexcept; }
 
 namespace dirt1vr::vr {
@@ -1137,9 +1138,14 @@ void EndFrame(IDirect3DDevice9* device) {
 void BeginFrame() {
     XrFrameWaitInfo waitInfo{XR_TYPE_FRAME_WAIT_INFO};
     XrFrameState state{XR_TYPE_FRAME_STATE};
+    LARGE_INTEGER waiting;
+    QueryPerformanceCounter(&waiting);
     if(!Check(xrWaitFrame(s.session, &waitInfo, &state), "wait frame")) { Fail("xrWaitFrame failed"); return; }
     LARGE_INTEGER waited;
     QueryPerformanceCounter(&waited);
+    static unsigned stereoBefore = 0;
+    perf_summary::OnXrFrame(state.predictedDisplayPeriod, s.stereoFrames != stereoBefore, Ms(waiting, waited), s.eyeWidth, s.eyeHeight);
+    stereoBefore = s.stereoFrames;
     if(s.lastWait.QuadPart) {
         const double ms = Ms(s.lastWait, waited);
         s.frameMsSum += ms;

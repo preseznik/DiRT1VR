@@ -59,6 +59,10 @@ using CreateBufferFn = HRESULT(STDMETHODCALLTYPE*)(IDirectSound*, LPCDSBUFFERDES
 CreateBufferFn realCreateBuffer{}, realCreateBuffer8{};
 
 HRESULT Create(CreateBufferFn real, IDirectSound* sound, LPCDSBUFFERDESC description, LPDIRECTSOUNDBUFFER* buffer, LPUNKNOWN outer) {
+    static std::atomic<unsigned> seen{0};
+    if(description && ++seen <= 3)
+        Log("background play: a sound buffer with flags %08x%s", unsigned(description->dwFlags),
+            description->dwFlags & DSBCAPS_PRIMARYBUFFER ? " (primary)" : description->dwFlags & DSBCAPS_GLOBALFOCUS ? " (plays behind other windows already)" : "");
     if(!description || (description->dwFlags & (DSBCAPS_PRIMARYBUFFER | DSBCAPS_GLOBALFOCUS)))
         return real(sound, description, buffer, outer);
     DSBUFFERDESC changed = *description;

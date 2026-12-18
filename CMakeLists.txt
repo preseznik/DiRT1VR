@@ -28,7 +28,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tools/generate_ex
 add_library(d3d9 SHARED src/proxy.cpp src/host.cpp src/device_hooks.cpp src/vr_screen.cpp src/stereo.cpp
   src/scene_probe.cpp src/window_pause.cpp src/eye_resolution.cpp src/settings_panel.cpp src/perf_display.cpp src/window_present.cpp src/device_buttons.cpp src/input_filter.cpp src/cockpit_start.cpp src/crash_watch.cpp src/startup_movies.cpp src/screenshot.cpp src/pad_rumble.cpp src/direct_start.cpp src/race_start.cpp src/file_redirect.cpp src/osd_parts.cpp
   src/ffb_scale.cpp src/gearbox.cpp
-    src/background_play.cpp src/camera_watch.cpp src/shadow_mask.cpp src/fe_data_watch.cpp
+    src/background_play.cpp src/perf_summary.cpp src/camera_watch.cpp src/shadow_mask.cpp src/fe_data_watch.cpp
   src/vtable_slots.c "${CMAKE_BINARY_DIR}/exports.def")
 # Test-only hooks (the virtual gamepad of src/test_pad.cpp): tools\build.ps1 -TestHooks, never a release.
 option(DIRT1VR_TEST_HOOKS "Build the test-only hooks into d3d9.dll" OFF)

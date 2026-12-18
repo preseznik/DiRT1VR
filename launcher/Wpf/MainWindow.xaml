@@ -186,6 +186,18 @@
                                         </ComboBox>
                                     </w:Field>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding EyeSizeNote}" Visibility="{Binding EyeSizeNote, Converter={x:Static w:ShownWithText.Instance}}" />
+                                    <w:Field Label="VR quality" ToolTip="A graphics preset for VR sessions, from DiRT's own presets (motion blur off). Written into DiRT's settings for the session and put back after play; the monitor keeps DiRT's own.">
+                                        <ComboBox ItemsSource="{Binding QualityChoices}" SelectedIndex="{Binding QualityIndex}" AutomationProperties.Name="VR quality" />
+                                    </w:Field>
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding QualityNote}" />
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="Recommend for this PC" Command="{Binding Recommend}"
+                                                ToolTip="Sets the VR quality and resolution from the last VR session's measured frame rate (drive at least 10 seconds in VR first)." />
+                                        <Button Content="Undo" Command="{Binding UndoQuality}" ToolTip="Puts back the VR quality and resolution from before the last preset or recommendation." />
+                                    </WrapPanel>
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding QualityStatus}" Margin="0,6,0,0"
+                                               Visibility="{Binding QualityStatus, Converter={x:Static w:ShownWithText.Instance}}" />
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding LastSessionText}" Margin="0,6,0,0" />
                                     <w:Field Label="Game window in 3D shows" ToolTip="What the game window on the monitor shows while the race is in 3D.">
                                         <ComboBox SelectedIndex="{Binding MirrorIndex}" AutomationProperties.Name="Game window in 3D shows">
                                             <ComboBoxItem Content="Right eye" />

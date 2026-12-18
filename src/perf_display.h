@@ -23,6 +23,8 @@ struct Stats {
 // thread of its own, and its time for each frame, measured with timestamp queries around the
 // frame's commands (OnFrameEnd before Present, OnFrameStart after it, on the render thread).
 void Touch() noexcept;
+// The GPU load sampled all the time (the VR session's performance summary, perf_summary.cpp).
+void KeepWatching() noexcept;
 double GpuPercent() noexcept;
 double GpuMs() noexcept;
 void OnFrameEnd(IDirect3DDevice9* device) noexcept;

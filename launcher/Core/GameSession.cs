@@ -120,6 +120,23 @@ internal static class GameSession
         var laa = request.Vr && request.LargeAddressAware && GameInstall.LaaVariant(hash) is not null;
         // VR antialiasing (-1: the game's own setting): MSAA levels for the session, put back afterwards.
         var msaa = request.Vr && request.Msaa >= 0 ? GameSettings.ReadMultisampling(game) : null;
+        // VR graphics quality (a preset; none: the game's own settings): written for the session, put back afterwards.
+        Dictionary<string, string>? quality = null, qualityOriginal = null;
+        GraphicsQuality.Preset? preset = null;
+        if (request.Vr && request.Renderer.TryGetValue("DIRT1VR_VR_QUALITY", out var qualityId) && GraphicsQuality.Find(qualityId) is { } chosen)
+        {
+            try
+            {
+                quality = GraphicsQuality.Values(GraphicsQuality.Read(game), chosen);
+                qualityOriginal = GraphicsQuality.ReadCurrent(game, quality.Keys) ?? throw new IOException("the game's settings file doesn't have each setting once");
+                preset = chosen;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+            {
+                Note($"VR quality {chosen.Label} not applied (the game's own settings are used): {error.Message}");
+                quality = qualityOriginal = null;
+            }
+        }
         // Driving controls (launcher): ActionMap files for the session, the game's put back afterwards.
         (Dictionary<string, string> Maps, string Paths, List<string> Notes)? driving = null;
         try { driving = request.Driving?.SessionFiles(game); }
@@ -140,7 +157,7 @@ internal static class GameSession
             var original = File.ReadAllBytes(SessionJournal.CheckRelative(game, DrivingControls.PathsFile));
             pathsFile = new(DrivingControls.PathsFile, Convert.ToBase64String(original), Hash(utf8.GetBytes(d.Paths)));
         }
-        var journal = new SessionJournal(game, DateTime.UtcNow, request.Vr, files, resolution, laa ? hash : null, msaa, pathsFile);
+        var journal = new SessionJournal(game, DateTime.UtcNow, request.Vr, files, resolution, laa ? hash : null, msaa, pathsFile, qualityOriginal);
         journal.Save(); // before the files, so a crash in between is still undone
         File.Copy(proxy, target);
         Note($"Placed {ProxyName}.");
@@ -158,6 +175,15 @@ internal static class GameSession
                 Note(request.Msaa > 1 ? $"Antialiasing {request.Msaa}x for this session." : "Antialiasing off for this session.");
             }
             catch (IOException error) { Note("Could not set the antialiasing: " + error.Message); }
+        }
+        if (quality is not null && preset is not null)
+        {
+            try
+            {
+                GraphicsQuality.Write(game, quality);
+                Note($"VR quality {preset.Label} for this session.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Note("Could not set the VR quality: " + error.Message); }
         }
         if (laa)
         {

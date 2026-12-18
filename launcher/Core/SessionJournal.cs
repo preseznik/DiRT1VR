@@ -14,8 +14,10 @@ internal sealed record ReplacedFile(string Relative, string Original, string Wri
 // Resolution: the game's resolution setting before a VR session, put back afterwards (GameSettings).
 // ActionMapPaths: ActionMap\actionMapPaths.xml as it was, while the session lists its driving controls maps.
 // LaaOriginal: the hash of DiRT.exe before the session set its Large Address Aware bit (null: not set).
+// Graphics: the game's graphics attributes ("element@attribute") before a VR quality preset was written.
 internal sealed record SessionJournal(string Game, DateTime StartedUtc, bool Vr, List<JournalFile> Files, GameResolution? Resolution = null,
-    string? LaaOriginal = null, Dictionary<string, int>? Multisampling = null, ReplacedFile? ActionMapPaths = null)
+    string? LaaOriginal = null, Dictionary<string, int>? Multisampling = null, ReplacedFile? ActionMapPaths = null,
+    Dictionary<string, string>? Graphics = null)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -109,6 +111,18 @@ internal sealed record SessionJournal(string Game, DateTime StartedUtc, bool Vr,
             catch (IOException error)
             {
                 kept.Add($"Could not put the game's antialiasing setting back: {error.Message}");
+            }
+        }
+        if (Graphics is not null)
+        {
+            try
+            {
+                GraphicsQuality.Write(Game, Graphics);
+                notes?.Add("Put the game's graphics settings back.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                kept.Add($"Could not put the game's graphics settings back: {error.Message}");
             }
         }
         if (Resolution is not null)
