@@ -61,7 +61,7 @@ with Ctrl, Alt or Shift if you want) and adds a controller or wheel button for r
 | Key | What it does |
 | --- | --- |
 | Ctrl+Delete | Recentre: the seat in a race, the menu screen in front of you elsewhere |
-| Tab | VR settings panel: seat, race HUD, menu screen (Up/Down choose, Left/Right change, Backspace default, Enter or Tab save, Esc cancel) |
+| Tab | VR settings panel: seat, race HUD (and whether it follows your view), menu screen, frame rate display fixed or not (Up/Down choose, Left/Right change, Backspace default, Enter or Tab save, Esc cancel) |
 | Back (Xbox controller) | VR settings panel (D-pad or left stick choose and change, X or Y default, A save, B cancel) |
 | F9 | The race in 3D or on the flat screen |
 | Ctrl+F | Frame rate display in the headset |
@@ -88,8 +88,8 @@ for one start. Screenshots of every page are in [docs/launcher/wpf](docs/launche
 | --- | --- |
 | Game | Game folder (every install found is in its list), Large Address Aware in VR |
 | VR runtime | Runtime for DiRT (Default, VDXR, SteamVR, Meta Quest Link, Other), OpenXR add-ons to turn off for DiRT |
-| VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, steady cockpit camera, trackside detail all around, keep the horizon level, frame rate display, what the game window shows in 3D |
-| Race HUD | Distance, width, height |
+| VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, steady cockpit camera, trackside detail all around, keep the horizon level, frame rate display (fixed in place or following your view), what the game window shows in 3D |
+| Race HUD | Distance, width, height, follows your view (or fixed in the cockpit), which parts it shows (gauges, map, time/lap/position, progress bar, pace note arrows, damage, proximity arrows, race ID panel) |
 | Menu screen | Distance, width, height, curve, turns after you |
 | Seat positions | The seat per car (reset one or all) |
 | Controls | Driving controls (Set up…: bind wheel, pedals, shifter, Xbox controller or keys to steering, pedals, handbrake, gears, camera and pause, one by one or with the wizard, every connected device listed (also one switched on later), a Live input view of the chosen device and the rows of the controls in use lit up; written into DiRT's `ActionMap` for the session over the game's own map for that device, and put back afterwards), controller rumble strength (100-400 % of the game's own), recentre, settings panel (key and controller button), 3D / flat, frame rate and 3D screenshot keys, recentre button |

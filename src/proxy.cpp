@@ -23,6 +23,7 @@ namespace dirt1vr::input { bool Install() noexcept; bool InstallPad() noexcept; 
 namespace dirt1vr::cockpit_start { void Install() noexcept; }
 namespace dirt1vr::crash_watch { void Install() noexcept; }
 namespace dirt1vr::startup_movies { void Install() noexcept; }
+namespace dirt1vr::osd_parts { void Install() noexcept; }
 namespace dirt1vr::pad_rumble { void Install() noexcept; }
 
 static HMODULE RealModule() {
@@ -137,6 +138,7 @@ static void OnGameCodeReady() {
     cockpit_start::Install();
     startup_movies::Install();
     direct_start::Install();
+    osd_parts::Install();
     pad_rumble::Install();
     eye_resolution::Install();
     stereo::Install();

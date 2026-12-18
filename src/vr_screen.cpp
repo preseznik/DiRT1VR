@@ -960,7 +960,7 @@ void PollShotKey() {
     s.shotKeyHeld = held;
 }
 
-// The frame rate display, fixed to the head: up and to the left, below the edge of the view.
+// The frame rate display: up and to the left, fixed in place (default) or following the view.
 // Updated twice a second from the frames in between.
 bool PerfLayer(XrCompositionLayerQuad& quad) {
     if(!s.perfShown) return false;
@@ -982,8 +982,23 @@ bool PerfLayer(XrCompositionLayerQuad& quad) {
     }
     const perf::Stats stats = s.stats;
     if(!QuadLayer(s.perf, stats.version, [&](BYTE* pixels) { return perf::Paint(pixels, stats); }, quad)) return false;
-    quad.space = s.view;
-    quad.pose = {{0, 0, 0, 1}, {-0.16f, 0.13f, -0.7f}};
+    // Up and to the left, 70 cm ahead: of the recentred eyepoint (fixed in place: the cockpit in a
+    // race), or of the eyes (following the view).
+    constexpr XrVector3f kAt{-0.16f, 0.13f, -0.7f};
+    if(s.live.fpsFixed > 0.5f) {
+        quad.space = s.space;
+        quad.pose.orientation = s.reference.orientation;
+        const XrVector3f offset = Rotate(s.reference.orientation, kAt);
+        quad.pose.position = {s.reference.position.x + offset.x, s.reference.position.y + offset.y, s.reference.position.z + offset.z};
+    } else {
+        quad.space = s.view;
+        quad.pose = {{0, 0, 0, 1}, kAt};
+    }
+    static int placed = -1;
+    if(placed != int(s.live.fpsFixed > 0.5f)) {
+        placed = int(s.live.fpsFixed > 0.5f);
+        Log("VR: frame rate display %s", placed ? "fixed in place" : "follows your view");
+    }
     quad.size = {0.2f, 0.2f * perf::kHeight / perf::kWidth};
     return true;
 }
@@ -1052,10 +1067,21 @@ void EndFrame(IDirect3DDevice9* device) {
                 hudQuad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
                 hudQuad.subImage.swapchain = s.hud.swapchain;
                 hudQuad.subImage.imageRect = {{0, 0}, {int32_t(s.hud.width), int32_t(s.hud.height)}};
-                hudQuad.pose.orientation = s.reference.orientation;
-                const XrVector3f offset = Rotate(s.reference.orientation, {0, s.live.hudHeight, -s.live.hudDistance});
-                hudQuad.pose.position = {s.reference.position.x + offset.x, s.reference.position.y + offset.y,
-                                         s.reference.position.z + offset.z};
+                if(s.live.hudFollow > 0.5f) {
+                    // Following the view: the same place ahead of the eyes wherever you look.
+                    hudQuad.space = s.view;
+                    hudQuad.pose = {{0, 0, 0, 1}, {0, s.live.hudHeight, -s.live.hudDistance}};
+                } else {
+                    hudQuad.pose.orientation = s.reference.orientation;
+                    const XrVector3f offset = Rotate(s.reference.orientation, {0, s.live.hudHeight, -s.live.hudDistance});
+                    hudQuad.pose.position = {s.reference.position.x + offset.x, s.reference.position.y + offset.y,
+                                             s.reference.position.z + offset.z};
+                }
+                static int placed = -1;
+                if(placed != int(s.live.hudFollow > 0.5f)) {
+                    placed = int(s.live.hudFollow > 0.5f);
+                    Log("VR: race HUD %s", placed ? "follows your view" : "fixed in the cockpit");
+                }
                 hudQuad.size = {width, width / (s.displayAspect > 0 ? s.displayAspect : float(s.hud.width) / float(s.hud.height))};
                 layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hudQuad);
             }
@@ -1208,6 +1234,8 @@ bool Prepare(IUnknown** d3d12Device, IUnknown** d3d12Queue) noexcept {
     s.live.screenWidth = config.screenWidth;
     s.live.screenHeight = config.screenHeight;
     s.live.screenCurve = config.screenCurve;
+    s.live.hudFollow = config.hudFollow ? 1.0f : 0.0f;
+    s.live.fpsFixed = config.fpsFixed ? 1.0f : 0.0f;
     s.d3d12.CopyTo(reinterpret_cast<ID3D12Device**>(d3d12Device));
     s.queue.CopyTo(reinterpret_cast<ID3D12CommandQueue**>(d3d12Queue));
     LogFlush();

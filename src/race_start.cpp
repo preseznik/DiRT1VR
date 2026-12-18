@@ -1,6 +1,7 @@
 #include "common.h"
 #include "game_build.h"
 #include "race_start.h"
+#include "file_redirect.h"
 #include <MinHook.h>
 #include <intrin.h>
 #include <atomic>
@@ -327,67 +328,14 @@ constexpr Edit kMainEdits[] = {
     {"<node id=\"sr_postracesave_retire\"", "<link id=\"failed\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"failed\" node=\"exit_game_pc\""},
     {"<node id=\"sr_postracesave_retire\"", "<link id=\"skipped\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"skipped\" node=\"exit_game_pc\""},
 };
-struct Served {
-    const wchar_t* name; // under the game folder
-    const Edit* edits;
-    size_t count;
-    std::wstring copy;   // the changed copy in the log folder
-};
-Served served[] = {
-    {L"frontend\\main.xml", kMainEdits, std::size(kMainEdits), {}},
-};
-bool WriteChanged(Served& file) {
-    wchar_t exe[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::wstring path = exe;
-    path = path.substr(0, path.find_last_of(L"\\/") + 1) + file.name;
-    FILE* f{};
-    if(_wfopen_s(&f, path.c_str(), L"rb") || !f) {
-        Log("race start: %ls not readable", path.c_str());
-        return false;
-    }
-    std::string text;
-    char buffer[65536];
-    for(size_t n; (n = fread(buffer, 1, sizeof buffer, f)) > 0;) text.append(buffer, n);
-    fclose(f);
-    for(size_t i = 0; i < file.count; ++i)
-        if(!ReplaceOnce(text, file.edits[i].after, file.edits[i].from, file.edits[i].to)) {
-            Log("race start: %ls is not the text this start knows: DiRT starts at its menus", file.name);
+bool ChangeMain(std::string& text) {
+    for(const Edit& edit : kMainEdits)
+        if(!ReplaceOnce(text, edit.after, edit.from, edit.to)) {
+            Log("race start: frontend\\main.xml is not the text this start knows: DiRT starts at its menus");
             return false;
         }
-    const wchar_t* dir = GetConfig().logDir;
-    const wchar_t* leaf = wcsrchr(file.name, L'\\');
-    file.copy = std::wstring(dir[0] ? dir : L".") + L"\\direct-start-" + (leaf ? leaf + 1 : file.name);
-    if(_wfopen_s(&f, file.copy.c_str(), L"wb") || !f) {
-        Log("race start: %ls not writable", file.copy.c_str());
-        return false;
-    }
-    const bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
-    fclose(f);
-    return written;
+    return true;
 }
-
-bool EndsWith(const wchar_t* path, const wchar_t* tail) {
-    const size_t n = path ? wcslen(path) : 0, t = wcslen(tail);
-    if(n < t) return false;
-    for(size_t i = 0; i < t; ++i) {
-        wchar_t c = path[n - t + i];
-        if(c == L'/') c = L'\\';
-        if(towlower(c) != towlower(tail[i])) return false;
-    }
-    return n == t || path[n - t - 1] == L'\\' || path[n - t - 1] == L'/';
-}
-// The changed copy for one of the served files (null for any other file).
-const wchar_t* ChangedCopy(const wchar_t* path) {
-    for(Served& file : served)
-        if(!file.copy.empty() && EndsWith(path, file.name)) return file.copy.c_str();
-    return nullptr;
-}
-
-using CreateFileWFn = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
-using CreateFileAFn = HANDLE(WINAPI*)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
-CreateFileWFn realCreateFileW{};
-CreateFileAFn realCreateFileA{};
 std::atomic<int> servedCount{0};
 
 // main.xml from our copy, once the choice is checked against DiRT's careers (when they exist yet).
@@ -407,18 +355,6 @@ bool Serve() {
     }
     if(servedCount++ < 4) Log("race start: DiRT reads its frontend flow from the changed copy (straight to the race)");
     return true;
-}
-HANDLE WINAPI HookCreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE templ) {
-    if(const wchar_t* copy = ChangedCopy(name); copy && Serve()) name = copy;
-    return realCreateFileW(name, access, share, sa, disposition, flags, templ);
-}
-HANDLE WINAPI HookCreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags, HANDLE templ) {
-    if(name) {
-        wchar_t wide[MAX_PATH]{};
-        MultiByteToWideChar(CP_ACP, 0, name, -1, wide, MAX_PATH - 1);
-        if(const wchar_t* copy = ChangedCopy(wide); copy && Serve()) return realCreateFileW(copy, access, share, sa, disposition, flags, templ);
-    }
-    return realCreateFileA(name, access, share, sa, disposition, flags, templ);
 }
 
 bool Parse(const wchar_t* text) {
@@ -482,18 +418,13 @@ void Install() noexcept {
         Log("race start: not available for this DiRT.exe: DiRT starts at its menus");
         return;
     }
-    for(Served& file : served) {
-        if(!WriteChanged(file)) return;
-    }
-    HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+    const std::wstring copy = files::WriteChanged(L"frontend\\main.xml", "direct-start", &ChangeMain);
+    if(copy.empty()) return;
     const MH_STATUS a = Hook(reinterpret_cast<void*>(enter->at), &HookLoadCarsEnter, &realLoadCarsEnter);
     const MH_STATUS b = Hook(reinterpret_cast<void*>(setCareer->at), &HookSetCareer, &realSetCareer);
-    const MH_STATUS c = Hook(reinterpret_cast<void*>(GetProcAddress(kernel, "CreateFileW")), &HookCreateFileW, &realCreateFileW);
-    const MH_STATUS d = Hook(reinterpret_cast<void*>(GetProcAddress(kernel, "CreateFileA")), &HookCreateFileA, &realCreateFileA);
     const MH_STATUS e = Hook(reinterpret_cast<void*>(start->at), &HookStartPressed, &realStartPressed);
-    if(a != MH_OK || b != MH_OK || c != MH_OK || d != MH_OK || e != MH_OK) {
-        Log("race start: hooks failed (%s, %s, %s, %s, %s): DiRT starts at its menus", MH_StatusToString(a), MH_StatusToString(b),
-            MH_StatusToString(c), MH_StatusToString(d), MH_StatusToString(e));
+    if(a != MH_OK || b != MH_OK || e != MH_OK || !files::Serve(L"frontend\\main.xml", copy, &Serve)) {
+        Log("race start: hooks failed (%s, %s, %s): DiRT starts at its menus", MH_StatusToString(a), MH_StatusToString(b), MH_StatusToString(e));
         return;
     }
     wchar_t option[32]{};

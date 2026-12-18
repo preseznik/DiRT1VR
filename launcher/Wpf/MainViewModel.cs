@@ -17,6 +17,26 @@ internal interface ILauncherView
 }
 
 // A list entry: an id, shown readable.
+// One part of the race HUD, ticked when it is shown (LauncherSettings.HudHidden lists those left out).
+internal sealed class HudPart(LauncherSettings settings, string id, string label, string tip, Action changed) : System.ComponentModel.INotifyPropertyChanged
+{
+    public string Label { get; } = label;
+    public string Tip { get; } = tip;
+    public bool Shown
+    {
+        get => !settings.HudHidden.Contains(id);
+        set
+        {
+            if (value == Shown) return;
+            if (value) settings.HudHidden.Remove(id); else settings.HudHidden.Add(id);
+            PropertyChanged?.Invoke(this, new(nameof(Shown)));
+            changed();
+        }
+    }
+    public void Refresh() => PropertyChanged?.Invoke(this, new(nameof(Shown)));
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+}
+
 internal sealed record Choice(string Id, string Label)
 {
     public override string ToString() => Label;
@@ -59,6 +79,7 @@ internal sealed class MainViewModel : ObservableObject
         RuntimeChoices = OpenXrRuntimes.Choices.Select(c => new Choice(c, OpenXrRuntimes.Label(c))).ToList();
         if (!OpenXrRuntimes.Valid(s.Runtime)) s.Runtime = OpenXrRuntimes.Default;
         Layers = new(VrApiLayers.Installed32().Select(layer => new LayerItem(layer, s)));
+        HudParts = LauncherSettings.HudParts.Select(p => new HudPart(s, p.Id, p.Label, p.Tip, () => { })).ToList();
         Updates = new UpdatesViewModel(s, () => GameFolder, text => Status = text);
 
         LaunchVr = new AsyncCommand(() => Launch(vr: true), () => !busy && Check.Known);
@@ -201,6 +222,10 @@ internal sealed class MainViewModel : ObservableObject
     public bool DetailAllAround { get => s.DetailAllAround; set => Set(s.DetailAllAround, value, v => s.DetailAllAround = v); }
     public bool LargeAddressAware { get => s.LargeAddressAware; set => Set(s.LargeAddressAware, value, v => s.LargeAddressAware = v); }
     public bool FpsDisplay { get => s.FpsDisplay; set => Set(s.FpsDisplay, value, v => s.FpsDisplay = v); }
+    public bool FpsFixed { get => s.FpsFixed; set => Set(s.FpsFixed, value, v => s.FpsFixed = v); }
+    public bool HudFollow { get => s.HudFollow; set => Set(s.HudFollow, value, v => s.HudFollow = v); }
+    // The race HUD's parts, each ticked when shown.
+    public List<HudPart> HudParts { get; }
 
     // ---- Race HUD and menu screen
 
@@ -587,7 +612,11 @@ internal sealed class MainViewModel : ObservableObject
     public ICommand ExportProfile { get; }
 
     // Every setting shown again (after defaults, a profile, or the in-game panel's changes).
-    private void RaiseSettings() => Raise(string.Empty);
+    private void RaiseSettings()
+    {
+        Raise(string.Empty);
+        foreach (var part in HudParts) part.Refresh();
+    }
 
     private void RestoreDefaults()
     {

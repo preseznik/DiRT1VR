@@ -118,6 +118,9 @@ Config LoadConfig() {
         c.hudWidth = std::clamp(hud[1], 10.0f, 1000.0f) / 100;
         c.hudDrop = -std::clamp(hud[2], -100.0f, 100.0f) / 100;
     }
+    c.hudFollow = EnvNumber(L"DIRT1VR_HUD_FOLLOW", 0) != 0;
+    c.fpsFixed = EnvNumber(L"DIRT1VR_FPS_FIXED", 1) != 0;
+    if(const DWORD n = GetEnvironmentVariableA("DIRT1VR_HUD_HIDE", c.hudHide, DWORD(sizeof c.hudHide)); n >= sizeof c.hudHide) c.hudHide[0] = 0;
     const DWORD dirLength = GetEnvironmentVariableW(L"DIRT1VR_LOG_DIR", c.logDir, MAX_PATH);
     if(!dirLength || dirLength >= MAX_PATH) {
         c.logDir[0] = 0;

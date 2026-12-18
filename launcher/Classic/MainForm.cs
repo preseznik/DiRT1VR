@@ -29,6 +29,9 @@ internal sealed class MainForm : Form
     private readonly ComboBox panelPad = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
     private readonly ComboBox startView = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "Dashboard", "Helmet (head-cam)" } };
     private readonly CheckBox fpsDisplay = new() { Text = "Frame rate display in the headset (Ctrl+F in the game)", AutoSize = true };
+    private readonly CheckBox fpsFixed = new() { Text = "Frame rate display stays fixed in place (off: it follows your view)", AutoSize = true };
+    private readonly CheckBox hudFollow = new() { Text = "The HUD follows your view (off: fixed in the cockpit)", AutoSize = true };
+    private readonly FlowLayoutPanel hudParts = new() { AutoSize = true, MaximumSize = new Size(560, 0), WrapContents = true };
     private readonly CheckBox levelHorizon = new() { Text = "Keep the horizon level when recentring (Ctrl+Delete)", AutoSize = true };
     private readonly CheckBox diagnostics = new() { Text = "Diagnostic logging (larger logs, for bug reports)", AutoSize = true };
     private readonly CheckBox stereoOutside = new() { Text = "3D outside the cockpit too (chase cameras, flybys, replays)", AutoSize = true };
@@ -188,12 +191,21 @@ internal sealed class MainForm : Form
         Span(view, skipIntro, "The game starts at its title screen. No game file is changed; the credits still play.");
         Span(view, largeAddressAware, "4 GB of address space for DiRT in VR instead of 2 GB. DiRT.exe is put back after play.");
         Span(view, fpsDisplay, "Frame rate and frame times in the headset from the start. Ctrl+F switches it in the game.");
+        Span(view, fpsFixed, "On: up and to the left of where you sit, like the HUD; look at it when you want it. Off: it stays in the corner of your view wherever you look. The in-game panel (Tab) changes it too.");
 
         // Race HUD
         var hud = Table();
         Row(hud, "Distance", hudDistance, "How far ahead of you the race HUD is.");
         Row(hud, "Width", hudWidth, "The race HUD's width.");
         Row(hud, "Height", hudHeight, "Above (positive) or below (negative) your eyes.");
+        Span(hud, hudFollow, "On: the HUD stays at the same place ahead of your eyes wherever you look. Off: it stays put in the cockpit, ahead of where you sit. The in-game panel (Tab) changes it too.");
+        foreach (var (id, label, tip) in LauncherSettings.HudParts)
+        {
+            var box = new CheckBox { Text = label, AutoSize = true, Tag = id, Margin = new Padding(0, 2, 12, 2) };
+            tips.SetToolTip(box, tip);
+            hudParts.Controls.Add(box);
+        }
+        Row(hud, "Shown", hudParts, "The parts of the race HUD to show (from the next race).");
 
         // Menu screen
         var screen = Table();
@@ -704,6 +716,7 @@ internal sealed class MainForm : Form
         ShowPlacement();
         stereoOutside.Checked = settings.StereoOutside;
         fpsDisplay.Checked = settings.FpsDisplay;
+        fpsFixed.Checked = settings.FpsFixed;
         levelHorizon.Checked = settings.LevelHorizon;
         mirror.SelectedIndex = Math.Clamp(settings.Mirror, 0, 2);
         cockpitStart.Checked = settings.CockpitStart;
@@ -773,6 +786,9 @@ internal sealed class MainForm : Form
         settings.HudHeightCm = hudHeight.Value;
         settings.StereoOutside = stereoOutside.Checked;
         settings.FpsDisplay = fpsDisplay.Checked;
+        settings.FpsFixed = fpsFixed.Checked;
+        settings.HudFollow = hudFollow.Checked;
+        settings.HudHidden = hudParts.Controls.OfType<CheckBox>().Where(b => !b.Checked).Select(b => (string)b.Tag!).ToList();
         settings.LevelHorizon = levelHorizon.Checked;
         settings.Mirror = Math.Max(0, mirror.SelectedIndex);
         settings.CockpitStart = cockpitStart.Checked;
@@ -1120,6 +1136,8 @@ internal sealed class MainForm : Form
         hudDistance.Value = settings.HudDistanceCm;
         hudWidth.Value = settings.HudWidthCm;
         hudHeight.Value = settings.HudHeightCm;
+        hudFollow.Checked = settings.HudFollow;
+        foreach (var box in hudParts.Controls.OfType<CheckBox>()) box.Checked = !settings.HudHidden.Contains((string)box.Tag!);
     }
 
     private void Restore()

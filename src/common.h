@@ -62,6 +62,9 @@ struct Config {
     // eyepoint (drop: how far below eye level its centre is). hudDrop here is the height of its
     // centre (negative: below eye level). The settings panel changes all three live.
     float hudDistance{2.0f}, hudWidth{2.0f}, hudDrop{-0.10f};
+    bool hudFollow{};         // DIRT1VR_HUD_FOLLOW=1: the race HUD follows your view (else fixed in the cockpit)
+    bool fpsFixed{true};      // DIRT1VR_FPS_FIXED=0: the frame rate display follows your view (else fixed in place)
+    char hudHide[160]{};      // DIRT1VR_HUD_HIDE: the race HUD's parts left out (osd_parts.cpp), comma separated
     wchar_t logDir[MAX_PATH]{}; // DIRT1VR_LOG_DIR, else %LOCALAPPDATA%\DiRT1VR\logs\proxy-<time>
 };
 const Config& GetConfig() noexcept;

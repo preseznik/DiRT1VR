@@ -6,8 +6,8 @@
 //   Up / Down      choose a setting          Left / Right   change it (hold to go faster)
 //   Backspace      back to its default       Enter or Tab   save and close
 //   Esc            put everything back and close
-// The settings: the seat (sideways, height, forward), the race HUD (distance, width, height) and
-// the menu screen (distance, width). They change live. Saving writes %LOCALAPPDATA%\DiRT1VR\panel.txt
+// The settings: the seat (sideways, height, forward), the race HUD (distance, width, height, follows
+// your view), the menu screen (distance, width, height, curve) and the frame rate display (fixed). They change live. Saving writes %LOCALAPPDATA%\DiRT1VR\panel.txt
 // (HUD and screen; the launcher reads it back) and seats.txt (vr_screen.cpp: one seat per car).
 // On an Xbox controller: the panel button (DIRT1VR_PANEL_PAD, Back) opens it and saves; D-pad or
 // left stick up/down choose, left/right change (hold to go faster), A saves, B cancels, X or Y puts
@@ -22,6 +22,8 @@ struct Values {
     float seatX, seatY, seatZ;
     float hudDistance, hudWidth, hudHeight;
     float screenDistance, screenWidth, screenHeight, screenCurve;
+    float hudFollow;  // 1: the race HUD follows your view (else fixed in the cockpit)
+    float fpsFixed;   // 1: the frame rate display stays fixed in place (else it follows your view)
 };
 
 enum class Event { None, Opened, Changed, Saved, Cancelled };

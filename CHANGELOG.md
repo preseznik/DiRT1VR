@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.7
+
+- Race HUD: **follows your view** (on: it stays at the same place ahead of your eyes wherever you
+  look; off, the default: fixed in the cockpit as before), and **which parts it shows**: gauges,
+  track map, time/lap/position, progress bar, pace note arrows, damage, proximity arrows, race ID
+  panel. DiRT reads its HUD layout from a copy without the hidden parts (the game folder is not
+  changed), from the next race.
+- Frame rate display: **stays fixed in place** (on by default: up and to the left of where you sit,
+  like the HUD, so you look at it when you want it; off: in the corner of your view as before).
+- Both "follows your view" and "fixed in place" are also in the in-game panel (Tab or Back), live.
+- Development: tools/hud-check.ps1 checks both placements in xr-sim's captures (each layer's space,
+  head forward and turned) and that the HUD draws nothing with every part hidden.
+
 ## 0.2.6
 
 - Direct start: **Difficulty** (DiRT's own, or Rookie, Clubman, Amateur, Pro-Am, Pro) and

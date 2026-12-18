@@ -1078,6 +1078,29 @@ void DrawHud(IDirect3DDevice9* device) {
     if(savedTarget) savedTarget->Release();
     if(savedDepth) savedDepth->Release();
     vr::MarkHudFrame();
+#ifdef DIRT1VR_TEST_HOOKS
+    // The HUD check: how much of the HUD image the race HUD drew (every 5 s, with the car check).
+    static ULONGLONG hudCheckTick = 0;
+    if(carCheck.on && GetTickCount64() - hudCheckTick >= 5000) {
+        hudCheckTick = GetTickCount64();
+        D3DSURFACE_DESC hd{};
+        hud->GetDesc(&hd);
+        IDirect3DSurface9* copy{};
+        if(SUCCEEDED(device->CreateOffscreenPlainSurface(hd.Width, hd.Height, hd.Format, D3DPOOL_SYSTEMMEM, &copy, nullptr))) {
+            D3DLOCKED_RECT locked{};
+            if(SUCCEEDED(device->GetRenderTargetData(hud, copy)) && SUCCEEDED(copy->LockRect(&locked, nullptr, D3DLOCK_READONLY))) {
+                unsigned long long drawn = 0;
+                for(UINT y = 0; y < hd.Height; ++y) {
+                    const DWORD* row = reinterpret_cast<const DWORD*>(static_cast<const BYTE*>(locked.pBits) + y * locked.Pitch);
+                    for(UINT x = 0; x < hd.Width; ++x) drawn += (row[x] & 0x00FFFFFF) != 0;
+                }
+                copy->UnlockRect();
+                Log("hud check: %.2f %% of the HUD image drawn (%ux%u, format %u)", 100.0 * drawn / (double(hd.Width) * hd.Height), hd.Width, hd.Height, unsigned(hd.Format));
+            }
+            copy->Release();
+        }
+    }
+#endif
     if(++hudFrames == 1) Log("stereo: race HUD drawn into its own %ux%u image", desc.Width, desc.Height);
     static bool feLogged = false;
     if(fe && !feLogged) {

@@ -217,6 +217,8 @@
                                               ToolTip="4 GB of address space for DiRT in VR instead of 2 GB. DiRT.exe is put back after play." />
                                     <CheckBox Content="Frame rate display in the headset (Ctrl+F in the game)" IsChecked="{Binding FpsDisplay}"
                                               ToolTip="Frame rate and frame times in the headset from the start. Ctrl+F switches it in the game." />
+                                    <CheckBox Content="Frame rate display stays fixed in place (off: it follows your view)" IsChecked="{Binding FpsFixed}"
+                                              ToolTip="On: up and to the left of where you sit, like the HUD; look at it when you want it. Off: it stays in the corner of your view wherever you look. The in-game panel (Tab) changes it too." />
                                 </StackPanel>
                             </w:Section>
                         </StackPanel>
@@ -237,6 +239,19 @@
                                     <w:Field Label="Height" ToolTip="Above (positive) or below (negative) your eyes.">
                                         <w:UnitSlider Minimum="-100" Maximum="100" Step="1" Unit="cm" Value="{Binding HudHeight}" AutomationProperties.Name="HUD height" />
                                     </w:Field>
+                                    <CheckBox Content="The HUD follows your view (off: fixed in the cockpit)" IsChecked="{Binding HudFollow}" Margin="0,6,0,0"
+                                              ToolTip="On: the HUD stays at the same place ahead of your eyes wherever you look. Off: it stays put in the cockpit, ahead of where you sit. The in-game panel (Tab) changes it too." />
+                                    <TextBlock Style="{StaticResource Note}" Text="Shown in the HUD (from the next race):" Margin="0,8,0,2" />
+                                    <ItemsControl ItemsSource="{Binding HudParts}" AutomationProperties.Name="HUD parts">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox Content="{Binding Label}" IsChecked="{Binding Shown}" ToolTip="{Binding Tip}" MinWidth="170" Margin="0,2,12,2" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </w:Section>
                             <w:Section Title="Menu screen">

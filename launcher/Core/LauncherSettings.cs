@@ -29,6 +29,21 @@ internal sealed class LauncherSettings
     public string StartView { get; set; } = "head-cam";
     public bool SteadyCockpit { get; set; } = true;
     public bool FpsDisplay { get; set; }
+    public bool FpsFixed { get; set; } = true; // the frame rate display stays fixed in place (else it follows your view)
+    public bool HudFollow { get; set; }        // the race HUD follows your view (else fixed in the cockpit)
+    public List<string> HudHidden { get; set; } = []; // the race HUD's parts left out (HudParts ids)
+    // The race HUD's parts (DiRT's Osd\config.xml interfaces; the renderer's osd_parts.cpp): id, label, tooltip.
+    public static readonly (string Id, string Label, string Tip)[] HudParts =
+    [
+        ("gauges", "Gauges", "Rev counter, speed and gear (not shown in the cockpit views anyway: the car's own dials are)."),
+        ("map", "Track map", "The map of the track and where everyone is."),
+        ("times", "Time, lap and position", "The time, lap and position (TIME, LAP, POS) and the split times."),
+        ("raceid", "Race ID panel", "DiRT's own race ID panel (event and driver details)."),
+        ("progress", "Progress bar", "How far along the stage you are."),
+        ("pacenotes", "Pace note arrows", "The co-driver's corner arrows (you still hear the calls)."),
+        ("damage", "Damage", "The damage display."),
+        ("arrows", "Proximity arrows", "The arrows for cars beside and behind you."),
+    ];
     public bool LevelHorizon { get; set; } = true;
     public int Mirror { get; set; } = 1; // the game window in 3D: 0 right eye, 1 left eye, 2 both
     public bool Diagnostics { get; set; }
@@ -60,6 +75,10 @@ internal sealed class LauncherSettings
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
         environment["DIRT1VR_SCREEN_CM"] = string.Create(invariant, $"{ScreenDistanceCm},{ScreenWidthCm},{ScreenHeightCm},{ScreenCurvePercent}");
         environment["DIRT1VR_SCREEN_FOLLOW"] = ScreenFollow ? "1" : "0";
+        environment["DIRT1VR_HUD_FOLLOW"] = HudFollow ? "1" : "0";
+        environment["DIRT1VR_FPS_FIXED"] = FpsFixed ? "1" : "0";
+        var hidden = HudParts.Where(p => HudHidden.Contains(p.Id)).Select(p => p.Id).ToList();
+        if (hidden.Count > 0) environment["DIRT1VR_HUD_HIDE"] = string.Join(",", hidden);
         environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
         environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
@@ -125,6 +144,9 @@ internal sealed class LauncherSettings
         StartView = from.StartView;
         SteadyCockpit = from.SteadyCockpit;
         FpsDisplay = from.FpsDisplay;
+        FpsFixed = from.FpsFixed;
+        HudFollow = from.HudFollow;
+        HudHidden = [.. from.HudHidden];
         LevelHorizon = from.LevelHorizon;
         Mirror = from.Mirror;
         Diagnostics = from.Diagnostics;
@@ -185,6 +207,8 @@ internal sealed class LauncherSettings
                     case "ScreenWidthCm": ScreenWidthCm = value; break;
                     case "ScreenHeightCm": ScreenHeightCm = value; break;
                     case "ScreenCurvePercent": ScreenCurvePercent = value; break;
+                    case "HudFollow": HudFollow = value != 0; break;
+                    case "FpsFixed": FpsFixed = value != 0; break;
                 }
             }
             return true;
