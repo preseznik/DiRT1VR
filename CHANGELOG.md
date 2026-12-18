@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.6
+
+- Direct start: **Difficulty** (DiRT's own, or Rookie, Clubman, Amateur, Pro-Am, Pro) and
+  **Gearbox** (your profile's, Automatic, Manual). The difficulty is set as DiRT's own difficulty
+  screen sets it (the field's pace and how much damage hurts); the gearbox is for that race only and
+  your profile's setting is not changed. DiRT 1 has no choice of opponent count, driving assists,
+  weather or time of day for a race (each track has its own), so the launcher offers none.
+- Development: tools/direct-options-check.ps1 checks both in the game: Automatic shifts up and
+  Manual stays in 1st (DiRT's UDP telemetry, throttle held), and the field is faster at Pro than at
+  Rookie (19 % in the passing run).
+
 ## 0.2.5
 
 - Your co-driver (and driver) keep their full detail when you look at them in VR. DiRT hands

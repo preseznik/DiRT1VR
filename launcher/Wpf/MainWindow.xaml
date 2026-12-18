@@ -134,6 +134,12 @@
                                         <w:Field Label="Laps" ToolTip="For circuit races; stages ignore it.">
                                             <ComboBox ItemsSource="{Binding LapChoices}" SelectedItem="{Binding Laps}" MinWidth="80" AutomationProperties.Name="Laps" />
                                         </w:Field>
+                                        <w:Field Label="Difficulty" ToolTip="The field's pace and how much damage hurts, as on DiRT's difficulty screen (Rookie to Pro). DiRT's own: the difficulty DiRT has for the single race.">
+                                            <ComboBox ItemsSource="{Binding DifficultyChoices}" SelectedItem="{Binding Difficulty}" MinWidth="120" AutomationProperties.Name="Difficulty" />
+                                        </w:Field>
+                                        <w:Field Label="Gearbox" ToolTip="Automatic or manual for this race only; your profile's own setting is not changed.">
+                                            <ComboBox ItemsSource="{Binding GearboxChoices}" SelectedItem="{Binding Gearbox}" MinWidth="120" AutomationProperties.Name="Gearbox" />
+                                        </w:Field>
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartNote}" Margin="0,6,0,0" />
                                     <Button Content="{Binding ScanButton}" Command="{Binding Scan}" Margin="0,8,0,0" HorizontalAlignment="Left"

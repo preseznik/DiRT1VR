@@ -82,6 +82,8 @@ internal sealed class MainForm : Form
     private readonly ComboBox dsClass = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox dsCar = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly NumericUpDown dsLaps = new() { Minimum = 1, Maximum = 5, Value = 3, Width = 60 };
+    private readonly ComboBox dsDifficulty = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+    private readonly ComboBox dsGearbox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
     private readonly Button dsScan = new() { Text = LauncherState.ScanButton, AutoSize = true };
     private RallyWorldLists dsLists = new([], "", false);
     // Game profiles (DiRT's careers).
@@ -276,6 +278,10 @@ internal sealed class MainForm : Form
         Row(directTable, "Car class", dsClass, "The class, then the car.");
         Row(directTable, "Car", dsCar, "Your car (its first livery).");
         Row(directTable, "Laps", dsLaps, "For circuit races; stages ignore it.");
+        Row(directTable, "Difficulty", dsDifficulty, "The field's pace and how much damage hurts, as on DiRT's difficulty screen (Rookie to Pro). DiRT's own: the difficulty DiRT has for the single race.");
+        Row(directTable, "Gearbox", dsGearbox, "Automatic or manual for this race only; your profile's own setting is not changed.");
+        foreach (var (_, label) in LauncherSettings.Difficulties) dsDifficulty.Items.Add(label);
+        foreach (var (_, label) in LauncherSettings.Gearboxes) dsGearbox.Items.Add(label);
         Span(directTable, dsNote);
         Span(directTable, dsScan, "Only needed when the save cannot be read directly: opens DiRT on the monitor for about a minute, reads the Rally World events in its menus, then closes.");
         dsScan.Click += async (_, _) => await ReadEvents();
@@ -891,6 +897,8 @@ internal sealed class MainForm : Form
         dsLists = RallyWorld.Read(folder.Text);
         rallyWorld = dsLists.Disciplines;
         dsLaps.Value = Math.Clamp(settings.DirectStartLaps, 1, 5);
+        dsDifficulty.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.Difficulties, d => d.Value == settings.DirectStartDifficulty));
+        dsGearbox.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.Gearboxes, g => g.Value == settings.DirectStartGearbox));
         var saved = settings.DirectStartEvent.Split('|');
         string Saved(int i) => saved.Length == 5 ? saved[i] : "";
         dsFilling = true;
@@ -901,7 +909,7 @@ internal sealed class MainForm : Form
         directStart.Checked = settings.DirectStart && rallyWorld.Count > 0;
         dsFilling = false;
         // The lists show once the events are known; until then the tick reads them.
-        foreach (Control c in new Control[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps })
+        foreach (Control c in new Control[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps, dsDifficulty, dsGearbox })
         {
             c.Visible = rallyWorld.Count > 0;
             if (rowLabels.TryGetValue(c, out var label)) label.Visible = c.Visible;
@@ -966,6 +974,8 @@ internal sealed class MainForm : Form
     private void CollectDirectStart()
     {
         settings.DirectStartLaps = (int)dsLaps.Value;
+        if (dsDifficulty.SelectedIndex >= 0) settings.DirectStartDifficulty = LauncherSettings.Difficulties[dsDifficulty.SelectedIndex].Value;
+        if (dsGearbox.SelectedIndex >= 0) settings.DirectStartGearbox = LauncherSettings.Gearboxes[dsGearbox.SelectedIndex].Value;
         var picks = new[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar }.Select(b => (b.SelectedItem as Choice)?.Id ?? "").ToArray();
         if (picks.All(p => p.Length > 0)) settings.DirectStartEvent = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
         if (rallyWorld.Count > 0) settings.DirectStart = directStart.Checked;

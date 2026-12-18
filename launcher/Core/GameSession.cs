@@ -179,7 +179,7 @@ internal static class GameSession
             var start = new ProcessStartInfo(GameInstall.ExePath(game)) { WorkingDirectory = game, UseShellExecute = false };
             start.Environment["DIRT1VR_ACTIVE"] = "1";
             start.Environment["DIRT1VR_LOG_DIR"] = logFolder;
-            foreach (var name in new[] { "DIRT1VR_SKIP_INTRO", "DIRT1VR_RUMBLE", "DIRT1VR_DIRECT_START", "DIRT1VR_DIRECT_IDS", "DIRT1VR_DIRECT_SCAN" }) // on the monitor too
+            foreach (var name in new[] { "DIRT1VR_SKIP_INTRO", "DIRT1VR_RUMBLE", "DIRT1VR_DIRECT_START", "DIRT1VR_DIRECT_IDS", "DIRT1VR_DIRECT_SCAN", "DIRT1VR_DIRECT_DIFFICULTY", "DIRT1VR_DIRECT_GEARBOX" }) // on the monitor too
                 if (request.Renderer.TryGetValue(name, out var value)) start.Environment[name] = value;
             if (request.Vr)
             {

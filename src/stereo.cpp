@@ -737,6 +737,29 @@ void CheckCars(const float* headWorld) {
     const float* from = reinterpret_cast<const float*>(manager + 0xA90);
     float eyeWorlds[2][16];
     for(int e = 0; e < 2; ++e) MultiplyRows(eyes[e].eyePose, headWorld, eyeWorlds[e]);
+    {
+        // The field's pace (for the direct start's difficulty check): the opponents' mean speed every 5 s.
+        static float last[11][3]{};
+        static ULONGLONG paceTick = 0;
+        const ULONGLONG now = GetTickCount64();
+        if(now - paceTick >= 5000) {
+            double sum = 0;
+            int n = 0;
+            for(int i = 1; i < cars; ++i) {
+                const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4);
+                if(!car) continue;
+                const float* p = reinterpret_cast<const float*>(car + 0x70);
+                if(paceTick) {
+                    const float dx = p[0] - last[i][0], dy = p[1] - last[i][1], dz = p[2] - last[i][2];
+                    sum += sqrt(double(dx) * dx + double(dy) * dy + double(dz) * dz);
+                    ++n;
+                }
+                memcpy(last[i], p, sizeof last[i]);
+            }
+            if(n && paceTick) Log("car check: field pace %.1f km/h (%d opponents, %.1f s)", sum / n / ((now - paceTick) / 1000.0) * 3.6, n, (now - paceTick) / 1000.0);
+            paceTick = now;
+        }
+    }
     for(int i = 1; i < cars; ++i) {
         const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4);
         if(!car) continue;

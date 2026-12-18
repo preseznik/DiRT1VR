@@ -332,6 +332,18 @@ internal sealed class MainViewModel : ObservableObject
     public string DirectStartNote => scanNote ?? lists.Note;
     public int Laps { get => Math.Clamp(s.DirectStartLaps, 1, 5); set => Set(s.DirectStartLaps, Math.Clamp(value, 1, 5), v => s.DirectStartLaps = v); }
     public int[] LapChoices { get; } = [1, 2, 3, 4, 5];
+    public List<Choice> DifficultyChoices { get; } = LauncherSettings.Difficulties.Select(d => new Choice(d.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), d.Label)).ToList();
+    public Choice Difficulty
+    {
+        get => DifficultyChoices.FirstOrDefault(c => c.Id == s.DirectStartDifficulty.ToString(System.Globalization.CultureInfo.InvariantCulture)) ?? DifficultyChoices[0];
+        set => Set(s.DirectStartDifficulty, int.TryParse(value?.Id, out var n) ? n : 0, v => s.DirectStartDifficulty = v);
+    }
+    public List<Choice> GearboxChoices { get; } = LauncherSettings.Gearboxes.Select(g => new Choice(g.Value, g.Label)).ToList();
+    public Choice Gearbox
+    {
+        get => GearboxChoices.FirstOrDefault(c => c.Id == s.DirectStartGearbox) ?? GearboxChoices[0];
+        set => Set(s.DirectStartGearbox, value?.Id ?? "", v => s.DirectStartGearbox = v);
+    }
     public List<Choice> Disciplines { get; private set; } = [];
     public List<Choice> Countries { get; private set; } = [];
     public List<Choice> Tracks { get; private set; } = [];

@@ -42,6 +42,14 @@
 //      CareerManager::SetCurrentCareer("single_race")           0x6BC3F0
 //      race setup +0x10 = the vehicle (car and livery) id; the career's +0x24 = the same id
 //
+// 4. The difficulty (DIRT1VR_DIRECT_DIFFICULTY, the database's difficulty id: 1 Rookie, 2 Clubman,
+//    3 Amateur, 4 Pro-Am, 5 Pro) is set as the difficulty screen DiRT skips sets it (0x4B1390): the
+//    frontend's "difficulty" and CareerManager::SetDifficulty(career, id) (0x5A6790: the field's AI
+//    and the damage for that difficulty). Unset: the career's own, as before.
+// 5. The gearbox (DIRT1VR_DIRECT_GEARBOX=auto|manual) for this race only: the race's player car
+//    asks the profile's settings for "transmission" (0x541406, Settings::Find 0x71EBF0) and gets a
+//    copy with the chosen value; the profile itself is not changed.
+//
 //   DIRT1VR_DIRECT_START="discipline|country|track|carclass|car|laps": database names (cmr6db_...);
 //   DIRT1VR_DIRECT_IDS="discipline|track[,track]|vehicle": their ids in database\cmr6game.bin (the
 //   launcher looks them up; the vehicle row is a car in one livery).
@@ -70,6 +78,12 @@ constexpr uintptr_t kTrack = 0x684090;      // (group): its track row
 constexpr uintptr_t kGroupSession = 0x684060, kSessionConfig = 0x6839F0;
 constexpr uintptr_t kSetGroupSession = 0x684010; // (group, i): the group's current session (+0x10)
 constexpr uintptr_t kCurrentCareer = 0x683850;
+constexpr uintptr_t kSetDifficulty = 0x5A6790;   // CareerManager::SetDifficulty(career, id) ret 8
+constexpr uintptr_t kProfileGroupName = 0xB9C5B0; // char[]: the frontend group with "difficulty"
+// Settings::Find(name) thiscall ret 4: an entry of the profile's settings (+0x40: name, +0x48 value);
+// the player car's setup asks it for "transmission" (value 0: automatic, else manual).
+constexpr build::Site kFindSetting[build::Count] = {{0x71EBF0, "53 56 57 8b f9 8b 77 24 3b 77 28 74 1f 8b 5c 24"}};
+constexpr uintptr_t kFromCarSetup = 0x541410;
 
 using Fn0 = void*(__fastcall*)(void*, void*);
 using Fn1 = void*(__fastcall*)(void*, void*, uintptr_t);
@@ -81,6 +95,8 @@ int Int(uintptr_t at, void* self) { return int(reinterpret_cast<uintptr_t>(Call(
 
 std::string target[5]; // discipline, country, track, car class, car (database names, for the log)
 int laps = 3;
+int difficulty = 0;  // 1-5 (database id), 0: the career's own
+int gearbox = -1;    // 0 automatic, 1 manual, -1: the profile's own
 int disciplineId = -1, vehicle = -1;
 int trackIds[8]{};      // the track's database ids (a name can have more than one row)
 int trackIdCount = 0;
@@ -210,6 +226,18 @@ bool Apply(void* store) {
     reinterpret_cast<SetCareer>(kSetCareer[0].at)(cm, nullptr, "single_race");
     *reinterpret_cast<int*>(static_cast<BYTE*>(setup) + 0x10) = vehicle;
     if(BYTE* current = static_cast<BYTE*>(Call(kCurrentCareer, cm))) *reinterpret_cast<int*>(current + 0x24) = vehicle;
+    if(difficulty >= 1 && difficulty <= 5) {
+        using ItemFn = void*(__fastcall*)(void* store, void* edx, const char* group, const char* name);
+        void* item = reinterpret_cast<ItemFn>(kGet)(store, nullptr, reinterpret_cast<const char*>(kProfileGroupName), "difficulty");
+        int before = -1;
+        if(item) {
+            void** vt = *reinterpret_cast<void***>(item);
+            before = reinterpret_cast<int(__fastcall*)(void*, void*)>(vt[5])(item, nullptr);
+            reinterpret_cast<void(__fastcall*)(void*, void*, int)>(vt[6])(item, nullptr, difficulty);
+        }
+        if(void* current = Call(kCurrentCareer, cm)) Call(kSetDifficulty, cm, uintptr_t(current), uintptr_t(difficulty));
+        Log("race start: difficulty %d (the frontend's was %d)", difficulty, before);
+    }
     Log("race start: %s, %s (event %d, track %d, session %d of %d), vehicle %d, %d laps: loading", target[0].c_str(), target[2].c_str(), e, g,
         sessions >= 2 ? 2 : 1, sessions, vehicle, laps);
     return true;
@@ -228,6 +256,21 @@ void __fastcall HookLoadCarsEnter(void* state, void* edx, void* a) {
         LogFlush();
     }
     realLoadCarsEnter(state, edx, a);
+}
+
+// The race's player car asks for the profile's gearbox: a copy with the launcher's choice.
+using FindSettingFn = BYTE*(__fastcall*)(void* settings, void* edx, const char* name);
+FindSettingFn realFindSetting{};
+alignas(8) BYTE gearboxEntry[0xD8 - 0x40]{};
+BYTE* __fastcall HookFindSetting(void* settings, void* edx, const char* name) {
+    BYTE* entry = realFindSetting(settings, edx, name);
+    if(gearbox < 0 || uintptr_t(_ReturnAddress()) != kFromCarSetup || !entry || strcmp(name, "transmission") != 0) return entry;
+    memcpy(gearboxEntry, entry, sizeof gearboxEntry);
+    const int own = *reinterpret_cast<const int*>(entry + 8);
+    *reinterpret_cast<int*>(gearboxEntry + 8) = gearbox;
+    static int logged = 0;
+    if(logged++ < 2) Log("race start: gearbox %s for this race (the profile's: %s)", gearbox ? "manual" : "automatic", own ? "manual" : "automatic");
+    return gearboxEntry;
 }
 
 // DiRT's title screens wait for Start: the legal screen, then "press start", which takes the
@@ -453,9 +496,25 @@ void Install() noexcept {
             MH_StatusToString(c), MH_StatusToString(d), MH_StatusToString(e));
         return;
     }
+    wchar_t option[32]{};
+    if(GetEnvironmentVariableW(L"DIRT1VR_DIRECT_DIFFICULTY", option, 32)) {
+        difficulty = _wtoi(option);
+        if(difficulty < 1 || difficulty > 5) difficulty = 0;
+    }
+    if(GetEnvironmentVariableW(L"DIRT1VR_DIRECT_GEARBOX", option, 32))
+        gearbox = _wcsicmp(option, L"auto") == 0 ? 0 : _wcsicmp(option, L"manual") == 0 ? 1 : -1;
+    if(gearbox >= 0) {
+        const build::Site* find = ForBuild(kFindSetting);
+        if(!find || !build::Matches(*find) || Hook(reinterpret_cast<void*>(find->at), &HookFindSetting, &realFindSetting) != MH_OK) {
+            Log("race start: the gearbox choice is not available for this DiRT.exe (the profile's is used)");
+            gearbox = -1;
+        }
+    }
     armed = true;
     Log("race start: on: %s, %s, %s, %s, %s, %d laps (discipline %d, track %d, vehicle %d)", target[0].c_str(), target[1].c_str(), target[2].c_str(),
         target[3].c_str(), target[4].c_str(), laps, disciplineId, trackIds[0], vehicle);
+    if(difficulty || gearbox >= 0)
+        Log("race start: difficulty %d (0: the career's), gearbox %s", difficulty, gearbox < 0 ? "the profile's" : gearbox ? "manual" : "automatic");
 }
 
 } // namespace dirt1vr::race_start

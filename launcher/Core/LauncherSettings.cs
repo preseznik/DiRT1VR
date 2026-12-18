@@ -66,7 +66,11 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
         environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
         if (DirectStart && DirectStartEvent.Split('|') is { Length: 5 } parts && parts.All(p => p.Length > 0))
+        {
             environment["DIRT1VR_DIRECT_START"] = DirectStartEvent + "|" + Number(Math.Clamp(DirectStartLaps, 1, 5));
+            if (DirectStartDifficulty is >= 1 and <= 5) environment["DIRT1VR_DIRECT_DIFFICULTY"] = Number(DirectStartDifficulty);
+            if (DirectStartGearbox is "auto" or "manual") environment["DIRT1VR_DIRECT_GEARBOX"] = DirectStartGearbox;
+        }
         foreach (var (name, value) in VrApiLayers.Environment(DisabledLayers)) environment[name] = value;
         if (!string.IsNullOrEmpty(RecenterDevice) && RecenterButton is >= 1 and <= 32)
             environment["DIRT1VR_RECENTER_BUTTON"] = $"{RecenterDevice}|{Number(RecenterButton)}";
@@ -79,6 +83,12 @@ internal sealed class LauncherSettings
     public bool DirectStart { get; set; }
     public string DirectStartEvent { get; set; } = "";
     public int DirectStartLaps { get; set; } = 3;
+    public int DirectStartDifficulty { get; set; } // 1 Rookie .. 5 Pro (DiRT's database ids); 0: DiRT's own
+    public string DirectStartGearbox { get; set; } = ""; // "auto", "manual"; "": the profile's
+    // The direct start's choices: (value, label), the first being DiRT's own.
+    public static readonly (int Value, string Label)[] Difficulties =
+        [(0, "DiRT's own"), (1, "Rookie"), (2, "Clubman"), (3, "Amateur"), (4, "Pro-Am"), (5, "Pro")];
+    public static readonly (string Value, string Label)[] Gearboxes = [("", "Your profile's"), ("auto", "Automatic"), ("manual", "Manual")];
     public bool SimpleView { get; set; } // the launcher shows only the game folder, runtime, resolution, HUD distance and Launch
     public string Runtime { get; set; } = OpenXrRuntimes.Default;
     public string? OtherRuntimeManifest { get; set; }
