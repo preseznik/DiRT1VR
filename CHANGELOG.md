@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.4
+
+- Opponent cars no longer vanish beside or behind you. The 0.2.2 fix covered only how detailed
+  each car is, not whether it is drawn: DiRT also shows or hides each car once a frame with its own
+  camera's view, which looks ahead, and both eyes draw what that pass kept. In 3D that test now uses
+  your head's view (wide enough for both eyes, as the trackside detail has since 0.2.1).
+- Opponents within 30 m keep their best model (until 40 m away) instead of changing detail at
+  random. DiRT also limits how many cars may have each level of detail; in the cockpit only one
+  car may have the third level, the others drop to the fourth or fifth, so in a pack the better
+  model jumped from car to car. Farther cars still follow their distance. As in DiRT2VR and GRID2VR.
+- The frame rate display (Ctrl+F) also shows the GPU: how busy it is (Windows' GPU engine counters,
+  the busiest graphics card, all programs) and its time for the game's frame (from the frame's first
+  to its last command on the GPU, so it includes any time the GPU waits for the game). Set
+  DIRT1VR_GPU_TIMER=0 to leave the GPU frame time out.
+- Development: tools/car-check.ps1 drives a full CORR field in the simulated headset with the head
+  sweeping round, and checks for every frame and eye that the opponents in view are drawn and that
+  those within 28 m have their best model; with the fixes off (-Control) it must fail.
+
 ## 0.2.3
 
 - Fixed: with the installed launcher (Setup), the Driving controls dialog could not read

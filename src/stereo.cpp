@@ -72,6 +72,19 @@ constexpr build::Site kShadows[build::Count] = {{0x4205C0, "53 8b dc 83 ec 08 83
 // far distance as its LOD metric (the lowest detail), the others distance / field of view. Then
 // budgets per LOD level are handed out nearest first and written to [mgr+0xAA4+i*4].
 constexpr build::Site kSelectLods[build::Count] = {{0x840AC0, "55 8b ec 83 e4 f0 81 ec 44 03 00 00 8b 45 08"}};
+// CarManager::ApplyLods (thiscall, no arguments): gives each car its level [mgr+0xAA4+i*4] (the
+// player's car its best unless +0xD10), called at the end of SelectLods (0x841443) and by the
+// update thread's copy of a selection (0x8593F7). Its levels are after the per-level budgets: the
+// table allows few cars the better levels, so in a pack the nearest few take turns at them.
+constexpr build::Site kApplyLods[build::Count] = {{0x825020, "51 53 8b d9 8b 43 38 56 33 f6 85 c0 89 44 24 08"}};
+// CarModel's view test (vtable 0xAE7230 slot +0x28; thiscall(scene, context), ret 8): shows the
+// car's model when its bounds (+0x80) are inside the context's frustum (+0x30), hides it otherwise.
+constexpr build::Site kCarViewTest[build::Count] = {{0x780C70, "53 56 8b f1 57 8b 7c 24 14 8d 86 80 00 00 00"}};
+#ifdef DIRT1VR_TEST_HOOKS
+// Test builds: a geometry node's visit in a pass (vtable 0xB11DD8 slot +0x28; thiscall(a, context),
+// ret 8): when enabled (+0x3E) it hands its renderable (+0xE0) to the pass's draw list.
+constexpr build::Site kGeometryVisit[build::Count] = {{0x9D4AA0, "56 8b f1 80 7e 3e 00 74 3e e8"}};
+#endif
 // Inside Shadows::Render, after the three cascades are fitted and drawn (loop 0x421FE0..0x422430):
 // it copies the camera's world, view, fov and aspect (0x42244B) to build the receiver's matrices
 // (view space -> each cascade) for the main pass. Those must be the eye's.
@@ -121,8 +134,13 @@ unsigned shadowFits = 0;
 using SelectLodsFn = uint32_t(__fastcall*)(void* self, void* edx, const float* viewProjection, float fov, float farPlane, uint32_t a,
                                           uint32_t b);
 SelectLodsFn realSelectLods{};
+using ApplyLodsFn = void(__fastcall*)(void* self, void* edx);
+ApplyLodsFn realApplyLods{};
+using CarViewTestFn = uint32_t(__fastcall*)(void* self, void* edx, void* scene, BYTE* context);
+CarViewTestFn realCarViewTest{};
 ULONGLONG lastStereoTick = 0;   // GetTickCount64 of the last frame drawn per eye
 unsigned lodWidened = 0;
+BYTE* cullCamera{};        // the race's main camera of the last stereo frame (the scene's culling)
 void* carManager{};        // the race's CarManager, from its SelectLods calls
 using RenderPluginFn = uint32_t(__fastcall*)(void* manager, void* edx, void* plugin);
 RenderPluginFn realRenderPlugin{};
@@ -519,21 +537,54 @@ bool IsCameraNode(const BYTE* node) {
 // replaced by a box around the camera reaching its far plane, which every car is inside. Distance
 // still sets the detail.
 // The detail each car got (0 best) and its distance from the camera, when it changes, at most every 2 s.
+// The car detail table of the camera's view set (+0xD04, chosen by the camera code): the metric at
+// which each level starts (+0xC04 + set * 0x20, 8 floats) and how many cars may have each level
+// (+0xB04 + set * 0x20, 8 ints; SelectLods gives a car the next coarser level when its own is
+// used up). Logged once per set.
+void LogCarTable(const void* self) {
+    static int loggedSet = -1;
+    const BYTE* manager = static_cast<const BYTE*>(self);
+    const int set = *reinterpret_cast<const int*>(manager + 0xD04);
+    if(set == loggedSet || set < 0 || set > 64) return;
+    loggedSet = set;
+    const float* start = reinterpret_cast<const float*>(manager + 0xC04 + set * 0x20);
+    const int* count = reinterpret_cast<const int*>(manager + 0xB04 + set * 0x20);
+    Log("stereo: car detail table, view set %d: level starts %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f; cars per level %d %d %d %d %d %d %d %d; forced level %d",
+        set, start[0], start[1], start[2], start[3], start[4], start[5], start[6], start[7],
+        count[0], count[1], count[2], count[3], count[4], count[5], count[6], count[7], *reinterpret_cast<const int*>(manager + 0xB00));
+    char line[256]{};
+    int length = 0;
+    const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
+    for(int i = 0; i < cars && length < 220; ++i) {
+        const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4);
+        if(!car) { length += sprintf_s(line + length, sizeof line - length, " -"); continue; }
+        unsigned meshes = 0;
+        for(int level = 0; level < 8; ++level)
+            if(*reinterpret_cast<void* const*>(car + 0xE0 + level * 4)) meshes |= 1u << level;
+        length += sprintf_s(line + length, sizeof line - length, " %d-%d/%02x", *reinterpret_cast<const int*>(car + 0x1E4), *reinterpret_cast<const int*>(car + 0x1E0), meshes);
+    }
+    Log("stereo: car models (best-worst level / levels with a mesh):%s", line);
+}
+
 void LogCarLevels(void* self) {
+    LogCarTable(self);
     {
         static char logged[64];
         static ULONGLONG loggedAt = 0;
         const BYTE* manager = static_cast<const BYTE*>(self);
         const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
-        char line[256]{}, levels[64]{};
+        char line[400]{}, levels[64]{};
         int length = 0, levelLength = 0;
         const float* from = reinterpret_cast<const float*>(manager + 0xA90); // the camera, for the distances
-        for(int i = 0; i < cars && length < 220; ++i) {
+        for(int i = 0; i < cars && length < 360; ++i) {
             const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4);
             const float* at = car ? reinterpret_cast<const float*>(car + 0x70) : from;
             const float distance = std::sqrt((at[0] - from[0]) * (at[0] - from[0]) + (at[1] - from[1]) * (at[1] - from[1]) + (at[2] - from[2]) * (at[2] - from[2]));
             const int level = *reinterpret_cast<const int*>(manager + 0xAA4 + i * 4);
-            length += sprintf_s(line + length, sizeof line - length, " %d(%.0fm)", level, distance);
+            // The model the car shows (+0x1E8, its meshes per level at +0xE0): "!" when it has none.
+            const int shown = car ? *reinterpret_cast<const int*>(car + 0x1E8) : -1;
+            const bool mesh = car && shown >= 0 && shown < 16 && *reinterpret_cast<void* const*>(car + 0xE0 + shown * 4);
+            length += sprintf_s(line + length, sizeof line - length, " %d%s(%.0fm)", level, mesh || !car ? "" : "!", distance);
             levelLength += sprintf_s(levels + levelLength, sizeof levels - levelLength, "%d", level);
         }
         if(strcmp(levels, logged) && GetTickCount64() - loggedAt > 2000) {
@@ -542,6 +593,195 @@ void LogCarLevels(void* self) {
             Log("stereo: car detail levels:%s", line);
         }
     }
+}
+
+#ifdef DIRT1VR_TEST_HOOKS
+// DIRT1VR_TEST_NO_CAR_FIX=1: the game's own choice of which cars are shown and how detailed (0.2.3).
+const bool noCarFix = [] { char v[4]{}; return GetEnvironmentVariableA("DIRT1VR_TEST_NO_CAR_FIX", v, 4) && v[0] == '1'; }();
+#else
+constexpr bool noCarFix = false;
+#endif
+// Nearby opponents keep their best model (as DiRT2VR and GRID2VR do): in VR a car within 30 m of
+// the camera (until it is 40 m away again) gets its best level (+0x1E4), whatever the budgets
+// handed out. The others keep the distance choice above.
+void __fastcall HookApplyLods(void* self, void*) {
+    if(GetConfig().carLod && !noCarFix && GetTickCount64() - lastStereoTick <= 1000) {
+        static bool close[11]{};
+        static const void* closeCar[11]{};
+        BYTE* manager = static_cast<BYTE*>(self);
+        const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
+        const float* from = reinterpret_cast<const float*>(manager + 0xA90);
+        int kept = 0;
+        for(int i = 0; i < cars; ++i) {
+            const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4);
+            if(!car) { close[i] = false; closeCar[i] = nullptr; continue; }
+            const float* at = reinterpret_cast<const float*>(car + 0x70);
+            float squared = 0;
+            bool finite = true;
+            for(int k = 0; k < 3; ++k) {
+                const float d = at[k] - from[k];
+                finite = finite && std::isfinite(d);
+                squared += d * d;
+            }
+            const bool was = closeCar[i] == car && close[i];
+            const float range = was ? 40.0f : 30.0f;
+            close[i] = finite && squared <= range * range;
+            closeCar[i] = car;
+            const int best = *reinterpret_cast<const int*>(car + 0x1E4), worst = *reinterpret_cast<const int*>(car + 0x1E0);
+            int& level = *reinterpret_cast<int*>(manager + 0xAA4 + i * 4);
+            if(close[i] && best >= 0 && best <= worst && level > best && level <= worst) {
+                level = best;
+                ++kept;
+            }
+        }
+        static unsigned logged = 0;
+        if(kept && logged++ == 0) Log("stereo: nearby cars keep their best model in VR (within 30 m; %d now)", kept);
+    }
+    realApplyLods(self, nullptr);
+}
+
+// The head's view x projection, as the scene's culling last used it (HookCull), for the cars' own
+// view test: the race camera's main pass hides each car outside the game's forward frustum (its
+// meshes are then skipped for the pass, and the eyes draw what the pass kept), so cars beside and
+// behind vanished in VR while the scenery stayed.
+alignas(16) float headViewProjection[16]{};
+BYTE* headViewCamera{};
+ULONGLONG headViewTick = 0;
+unsigned headViewTests = 0;
+
+#ifdef DIRT1VR_TEST_HOOKS
+// ---- the car check (test builds; DIRT1VR_TEST_CAR_CHECK=1) ----
+// Per frame and per eye, for every opponent: is it inside the eye's view, did the race camera's main
+// pass put its model into the draw list (both eyes draw that list), and at which level. Failures: a
+// car inside an eye's view (two frames running) that is not in the list ("not drawn"), a car within
+// 28 m that is not at its best level ("not best"), and a car whose level changed from one frame to
+// the next while within 28 m ("changed").
+using GeometryVisitFn = uint32_t(__fastcall*)(void* node, void* edx, void* a, BYTE* context);
+GeometryVisitFn realGeometryVisit{};
+struct CarCheck {
+    bool on = false;
+    const void* owner[4096]{};   // geometry node -> car slot * 8 + level, hashed
+    short slotLevel[4096]{};
+    ULONGLONG mapTick = 0;
+    unsigned queued[11]{};       // this pass: bit per level put into the draw list
+    int tests = 0;               // this pass: cars tested for the view
+    bool passSeen = false;
+    int lastLevel[11]{};
+    bool wasSeen[11]{};          // in an eye's view the frame before (the culling works a frame behind)
+    bool wasNear[11]{};          // drawn within 28 m the frame before
+    const void* lastCar[11]{};
+    unsigned long long frames = 0, noPass = 0, inView = 0, notDrawn = 0, nearby = 0, notBest = 0, changed = 0;
+    ULONGLONG logTick = 0;
+    int details = 0;
+} carCheck;
+unsigned Hash(const void* p) { return unsigned((uintptr_t(p) >> 4) * 2654435761u) >> 20; }
+void MapCarNodes(const BYTE* node, short value, int depth) {
+    for(int n = 0; node && n < 64; ++n, node = *reinterpret_cast<BYTE* const*>(node + 0x30)) {
+        unsigned h = Hash(node);
+        for(int k = 0; k < 32; ++k, h = (h + 1) & 4095)
+            if(!carCheck.owner[h] || carCheck.owner[h] == node) { carCheck.owner[h] = node; carCheck.slotLevel[h] = value; break; }
+        if(depth < 6) MapCarNodes(*reinterpret_cast<BYTE* const*>(node + 0x2C), value, depth + 1);
+    }
+}
+void MapCars(BYTE* manager) {
+    memset(carCheck.owner, 0, sizeof carCheck.owner);
+    const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
+    for(int i = 0; i < cars; ++i)
+        if(const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4))
+            for(int level = 0; level < 8; ++level)
+                if(const BYTE* mesh = *reinterpret_cast<BYTE* const*>(car + 0xE0 + level * 4))
+                    MapCarNodes(*reinterpret_cast<BYTE* const*>(mesh + 0x2C), short(i * 8 + level), 0);
+}
+uint32_t __fastcall HookGeometryVisit(void* node, void*, void* a, BYTE* context) {
+    if(carCheck.on && context && *reinterpret_cast<const int*>(context + 0x28) == 0x400 && headViewCamera &&
+       *reinterpret_cast<BYTE**>(context + 0x24) == headViewCamera && static_cast<const BYTE*>(node)[0x3E]) {
+        unsigned h = Hash(node);
+        for(int k = 0; k < 32 && carCheck.owner[h]; ++k, h = (h + 1) & 4095)
+            if(carCheck.owner[h] == node) { carCheck.queued[carCheck.slotLevel[h] / 8] |= 1u << (carCheck.slotLevel[h] % 8); break; }
+        carCheck.passSeen = true;
+    }
+    return realGeometryVisit(node, nullptr, a, context);
+}
+// Before the eye passes: judge the last main pass against both eyes' views.
+void CheckCars(const float* headWorld) {
+    BYTE* manager = static_cast<BYTE*>(carManager);
+    if(!carCheck.on || !manager) return;
+    if(GetTickCount64() - carCheck.mapTick >= 1000) { MapCars(manager); carCheck.mapTick = GetTickCount64(); }
+    ++carCheck.frames;
+    if(!carCheck.passSeen) { ++carCheck.noPass; return; }
+    const int cars = (std::min)(*reinterpret_cast<const int*>(manager + 0x38), 11);
+    const float* from = reinterpret_cast<const float*>(manager + 0xA90);
+    float eyeWorlds[2][16];
+    for(int e = 0; e < 2; ++e) MultiplyRows(eyes[e].eyePose, headWorld, eyeWorlds[e]);
+    for(int i = 1; i < cars; ++i) {
+        const BYTE* car = *reinterpret_cast<BYTE* const*>(manager + 0x690 + i * 4);
+        if(!car) continue;
+        const float* p = reinterpret_cast<const float*>(car + 0x70);
+        const unsigned levels = carCheck.queued[i];
+        const char* failure = nullptr;
+        bool seen = false;
+        for(int e = 0; e < 2 && !seen; ++e) {
+            const float* w = eyeWorlds[e];
+            const float d[3] = {p[0] - w[12], p[1] - w[13], p[2] - w[14]};
+            const float x = d[0] * w[0] + d[1] * w[1] + d[2] * w[2], y = d[0] * w[4] + d[1] * w[5] + d[2] * w[6];
+            const float z = -(d[0] * w[8] + d[1] * w[9] + d[2] * w[10]);
+            constexpr float r = 3.0f; // a car's half length, and some
+            seen = z > r + 0.5f && z < 400 && x - r >= eyes[e].tanLeft * z && x + r <= eyes[e].tanRight * z &&
+                   y - r >= eyes[e].tanDown * z && y + r <= eyes[e].tanUp * z;
+        }
+        const bool seenBefore = carCheck.wasSeen[i];
+        carCheck.wasSeen[i] = seen;
+        if(seen && seenBefore) {
+            ++carCheck.inView;
+            if(!levels) { ++carCheck.notDrawn; failure = "not drawn"; }
+        }
+        float squared = 0;
+        for(int k = 0; k < 3; ++k) squared += (p[k] - from[k]) * (p[k] - from[k]);
+        const int best = *reinterpret_cast<const int*>(car + 0x1E4);
+        int level = -1;
+        for(int l = 0; l < 8; ++l) if(levels & (1u << l)) { level = l; break; }
+        const bool close = squared <= 28.0f * 28.0f && levels;
+        if(close) {
+            ++carCheck.nearby;
+            if(level != best) { ++carCheck.notBest; failure = "not best"; }
+            else if(carCheck.wasNear[i] && carCheck.lastCar[i] == car && carCheck.lastLevel[i] != level) { ++carCheck.changed; failure = "changed"; }
+        }
+        carCheck.wasNear[i] = close;
+        if(levels) { carCheck.lastLevel[i] = level; carCheck.lastCar[i] = car; }
+        if(failure && carCheck.details < 40) {
+            ++carCheck.details;
+            Log("car check: frame %ld car %d %s (%.0f m, in view %d, levels drawn %02x, best %d; shown level %d, shown %d, %d cars tested, chosen %d)",
+                GetCounters().presents, i, failure, std::sqrt(squared), seen ? 1 : 0, levels, best, *reinterpret_cast<const int*>(car + 0x1E8),
+                car[0x1EC], carCheck.tests, *reinterpret_cast<const int*>(manager + 0xAA4 + i * 4));
+        }
+    }
+    memset(carCheck.queued, 0, sizeof carCheck.queued);
+    carCheck.passSeen = false;
+    carCheck.tests = 0;
+    if(GetTickCount64() - carCheck.logTick >= 5000) {
+        carCheck.logTick = GetTickCount64();
+        Log("car check: frames %llu (no main pass %llu), cars in an eye's view (2 frames) %llu, not drawn %llu; within 28 m %llu, not best %llu, changed %llu",
+            carCheck.frames, carCheck.noPass, carCheck.inView, carCheck.notDrawn, carCheck.nearby, carCheck.notBest, carCheck.changed);
+    }
+}
+#endif
+
+uint32_t __fastcall HookCarViewTest(void* self, void*, void* scene, BYTE* context) {
+    BYTE* cam = context ? *reinterpret_cast<BYTE**>(context + 0x24) : nullptr;
+    if(!noCarFix && cam && cam == headViewCamera && *reinterpret_cast<const int*>(context + 0x28) == 0x400 && GetTickCount64() - headViewTick <= 500 &&
+       GetTickCount64() - lastStereoTick <= 1000) {
+        alignas(16) float saved[16];
+        memcpy(saved, context + 0x30, sizeof saved);
+        memcpy(context + 0x30, headViewProjection, sizeof saved);
+        const uint32_t result = realCarViewTest(self, nullptr, scene, context);
+        memcpy(context + 0x30, saved, sizeof saved);
+        if(++headViewTests == 1) Log("stereo: cars are shown or hidden for the head's view (not the game's forward view)");
+#ifdef DIRT1VR_TEST_HOOKS
+        ++carCheck.tests;
+#endif
+        return result;
+    }
+    return realCarViewTest(self, nullptr, scene, context);
 }
 
 uint32_t __fastcall HookSelectLods(void* self, void*, const float* viewProjection, float fov, float farPlane, uint32_t a, uint32_t b) {
@@ -581,9 +821,9 @@ uint32_t __fastcall HookSelectLods(void* self, void*, const float* viewProjectio
 using CullFn = uint32_t(__fastcall*)(void* scene, void* edx, BYTE* context, void* out);
 CullFn realCull[3]{};
 volatile bool cullValid = false; // set after the eye passes, read by the next frame's scene prepare
+ULONGLONG cullTick = 0;          // when cullValid was last set
 float cullPose[16]{};          // the head (between the eyes) in the game camera's frame, last stereo frame
 float cullFov = 0, cullAspect = 0;
-BYTE* cullCamera{};            // the race's main camera of the last stereo frame
 unsigned cullCalls = 0;
 
 // After the eye passes: what the next frame's culling should cover.
@@ -602,6 +842,7 @@ void BuildCullPose() {
     cullFov = 2 * halfY * 180 / 3.14159265f;
     cullAspect = std::tan(halfX) / std::tan(halfY);
     cullValid = true;
+    cullTick = GetTickCount64();
 }
 
 template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context, void* out) {
@@ -622,6 +863,9 @@ template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context,
     *reinterpret_cast<float*>(cam + kAspect) = cullAspect;
     realUpdateProjection(cam, nullptr);
     realUpdateView(cam, nullptr);
+    memcpy(headViewProjection, cam + 0x190, sizeof headViewProjection);
+    headViewCamera = cam;
+    headViewTick = GetTickCount64();
     const uint32_t result = realCull[N](scene, nullptr, context, out);
     memcpy(cam + kSavedBegin, saved, sizeof saved);
     if(++cullCalls == 1)
@@ -726,8 +970,17 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
     if(eye >= 0 || !device || *static_cast<const uintptr_t*>(view) != kMainViewVtable) return realDraw(view, nullptr, a, b, c);
     BYTE* node = MainCamera(view);
     UpdateCarId();
-    if(!node || !StereoView(node) || !vr::GetStereoEyes(device, eyes)) {
-        cullValid = false; // no 3D this frame: the scene's culling is the game's again
+    if(!node || !StereoView(node)) {
+        cullValid = false; // no 3D in this view: the scene's culling is the game's again
+        return realDraw(view, nullptr, a, b, c);
+    }
+    if(!vr::GetStereoEyes(device, eyes)) {
+        // No eyes for this frame (the runtime dropped it, as in a hitch): the next frame is most
+        // likely in 3D again, so the head's culling stays for half a second. Dropping it at once
+        // let the game's forward view cull the next frame, and the cars beside you blinked out.
+        static unsigned kept = 0;
+        if(GetTickCount64() - cullTick > 500) cullValid = false;
+        else if(++kept == 1) Log("stereo: a frame without eyes; the head's culling stays for the next one");
         return realDraw(view, nullptr, a, b, c);
     }
     camera = node;
@@ -743,6 +996,9 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
     bool copied = true;
     LARGE_INTEGER passStart, passEnd, frequency;
     QueryPerformanceCounter(&passStart);
+#ifdef DIRT1VR_TEST_HOOKS
+    CheckCars(headWorld);
+#endif
     for(int index = 0; index < 2; ++index) {
         eye = index;
         MultiplyRows(eyes[index].eyePose, headWorld, eyeWorld);
@@ -859,6 +1115,15 @@ void Install() noexcept {
     }
     else if(!HookSite(ForBuild(kSelectLods), "CarManager::SelectLods", reinterpret_cast<void*>(&HookSelectLods), &realSelectLods))
         realSelectLods = nullptr;
+    else if(!HookSite(ForBuild(kApplyLods), "CarManager::ApplyLods", reinterpret_cast<void*>(&HookApplyLods), &realApplyLods))
+        realApplyLods = nullptr;
+    if(!HookSite(ForBuild(kCarViewTest), "CarModel view test", reinterpret_cast<void*>(&HookCarViewTest), &realCarViewTest))
+        realCarViewTest = nullptr;
+#ifdef DIRT1VR_TEST_HOOKS
+    if(char v[4]{}; GetEnvironmentVariableA("DIRT1VR_TEST_CAR_CHECK", v, 4) && v[0] == '1' && realCarViewTest &&
+       HookSite(ForBuild(kGeometryVisit), "geometry visit (car check)", reinterpret_cast<void*>(&HookGeometryVisit), &realGeometryVisit))
+        carCheck.on = true;
+#endif
     if(!realDraw) return;
     if(!HookSite(ForBuild(kFeRender), "FERenderer::Render", reinterpret_cast<void*>(&HookFeRender), &realFeRender))
         realFeRender = nullptr; // the race menus stay in the eyes

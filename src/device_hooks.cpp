@@ -3,6 +3,7 @@
 #include "stereo.h"
 #include "scene_probe.h"
 #include "window_present.h"
+#include "perf_display.h"
 #include <intrin.h>
 #include <MinHook.h>
 #include <initguid.h> // defines IID_IDirect3DDevice9On12 in this file
@@ -172,7 +173,9 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, c
     stereo::BeforePresent(device);
     vr::OnPresent(device);
     presentPhase = 2;
+    perf::OnFrameEnd(device);
     const HRESULT hr = !a && !b && !w && !r && window_present::Present(device) ? D3D_OK : realPresent(device, a, b, w, r);
+    perf::OnFrameStart(device);
     presentPhase = 0;
     lastPresentTick = GetTickCount64();
     const LONG presents = InterlockedIncrement(&GetCounters().presents);

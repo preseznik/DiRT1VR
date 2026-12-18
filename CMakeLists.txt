@@ -37,6 +37,6 @@ endif()
 target_include_directories(d3d9 PRIVATE src "${CMAKE_BINARY_DIR}")
 target_compile_definitions(d3d9 PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(d3d9 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /EHsc>)
-target_link_libraries(d3d9 PRIVATE minhook bcrypt shell32 ole32 winmm openxr_loader d3d12.lib d3d11.lib dxgi.lib dxguid.lib d3dcompiler.lib gdiplus.lib delayimp.lib)
+target_link_libraries(d3d9 PRIVATE minhook bcrypt shell32 ole32 winmm openxr_loader d3d12.lib d3d11.lib dxgi.lib dxguid.lib d3dcompiler.lib gdiplus.lib pdh.lib delayimp.lib)
 # Only VR sessions use these. Ordinary desktop runs do not load them.
-target_link_options(d3d9 PRIVATE /DELAYLOAD:d3d12.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:d3dcompiler_47.dll /DELAYLOAD:gdiplus.dll)
+target_link_options(d3d9 PRIVATE /DELAYLOAD:d3d12.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:d3dcompiler_47.dll /DELAYLOAD:gdiplus.dll /DELAYLOAD:pdh.dll)

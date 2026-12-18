@@ -121,7 +121,10 @@ for one start. Screenshots of every page are in [docs/launcher/wpf](docs/launche
 - **The view is off to one side or too high.** Look straight ahead and press Ctrl+Delete; move the
   seat with Tab or Ctrl + numpad. Seats are saved per car.
 - **Low frame rate.** Lower the eye resolution in **VR view**, keep the game's shadows and effects
-  modest, and look at Ctrl+F's numbers (the eye passes are the game's own drawing).
+  modest, and look at Ctrl+F's numbers: the eye passes are the game's own drawing (CPU), and the
+  GPU line shows how busy the graphics card is and its time for a frame. A GPU near 100 % busy
+  means the eye resolution or the game's effects are too much for it; a GPU well below that with a
+  low frame rate means the CPU (the game, or other programs) is the limit.
 - **Reporting a problem.** Turn on **Diagnostic logging**, reproduce it, then **Open logs** and
   attach `launcher.log` and `proxy.log`.
 
@@ -143,7 +146,9 @@ tools\build.ps1 -NativeOnly
 
 Tests (local, xr-sim): `tools\dev-run.ps1` runs the test renderer straight in the game folder;
 `tools\e2e-launch.ps1 [-Race]` runs the packaged launcher end to end (VR start, picture, race with
-stereo and HUD, clean restore); `tools\verify-package.ps1` checks a release (package.ps1 runs it).
+stereo and HUD, clean restore); `tools\verify-package.ps1` checks a release (package.ps1 runs it);
+`tools\car-check.ps1 [-Control]` checks the opponent cars in a full CORR field with the head
+sweeping round (every car in an eye's view drawn, every car within 28 m at its best model).
 
 The renderer lands in `build\native\bin\d3d9.dll` and is copied next to the launcher as `renderer\d3d9.dll`.
 

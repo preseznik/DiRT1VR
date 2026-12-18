@@ -964,6 +964,7 @@ void PollShotKey() {
 // Updated twice a second from the frames in between.
 bool PerfLayer(XrCompositionLayerQuad& quad) {
     if(!s.perfShown) return false;
+    perf::Touch();
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     if(s.frameCount && (!s.perfUpdated.QuadPart || Ms(s.perfUpdated, now) >= 500)) {
@@ -972,6 +973,8 @@ bool PerfLayer(XrCompositionLayerQuad& quad) {
         s.stats.workMs = s.workMsSum / s.frameCount;
         s.stats.eyePassMs = stereo::EyePassMs();
         s.stats.cockpit = s.wasStereo;
+        s.stats.gpuPercent = perf::GpuPercent();
+        s.stats.gpuMs = perf::GpuMs();
         ++s.stats.version;
         s.frameMsSum = s.frameMsMax = s.workMsSum = 0;
         s.frameCount = 0;
