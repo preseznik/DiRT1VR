@@ -95,7 +95,8 @@ internal static class Program
         var text = parts[1].Trim();
         object? value = property.PropertyType == typeof(bool) ? bool.TryParse(text, out var b) ? b : null
             : property.PropertyType == typeof(int) ? int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null
-            : property.PropertyType == typeof(string) ? text : null;
+            : property.PropertyType == typeof(string) ? text
+            : property.PropertyType == typeof(List<string>) ? text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList() : null;
         if (value is null) return false;
         property.SetValue(settings, value);
         return true;
