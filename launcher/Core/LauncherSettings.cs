@@ -104,10 +104,11 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
         environment["DIRT1VR_RUMBLE_ENGINE"] = Number(Math.Clamp(RumbleEngine, 0, 100));
         environment["DIRT1VR_RUMBLE_BRAKING"] = Number(Math.Clamp(RumbleBraking, 0, 100));
-        if (DirectStart && DirectStartEvent.Split('|') is { Length: 5 } parts && parts.All(p => p.Length > 0))
+        if (DirectStart && DirectStartChoice.Split('|') is { Length: 5 } parts && parts.All(p => p.Length > 0))
         {
-            environment["DIRT1VR_DIRECT_START"] = DirectStartEvent + "|" + Number(Math.Clamp(DirectStartLaps, 1, 5));
-            if (DirectStartDifficulty is >= 1 and <= 5) environment["DIRT1VR_DIRECT_DIFFICULTY"] = Number(DirectStartDifficulty);
+            environment["DIRT1VR_DIRECT_START"] = DirectStartChoice + "|" + Number(Math.Clamp(DirectStartLaps, 1, 5));
+            environment["DIRT1VR_DIRECT_MODE"] = DirectStartModeId;
+            if (DirectStartDifficulty is >= 1 and <= 5 && DirectStartModeId == "race") environment["DIRT1VR_DIRECT_DIFFICULTY"] = Number(DirectStartDifficulty);
         }
         if (Gearbox is "auto" or "manual") environment["DIRT1VR_GEARBOX"] = Gearbox;
         environment["DIRT1VR_FFB_WEIGHT"] = Number(Math.Clamp(FfbWeight, 0, 200));
@@ -128,6 +129,23 @@ internal sealed class LauncherSettings
     public string DirectStartEvent { get; set; } = "";
     public int DirectStartLaps { get; set; } = 3;
     public int DirectStartDifficulty { get; set; } // 1 Rookie .. 5 Pro (DiRT's database ids); 0: DiRT's own
+    // What the direct start starts: "race" (Rally World's single race against the field), "practice"
+    // (the same event's shakedown, alone on the track) or "timetrial" (Rally World's Time Trial:
+    // alone against the clock, rally stages and hill climbs too; its own choice of event).
+    public string DirectStartMode { get; set; } = "race";
+    public string DirectStartTimeTrialEvent { get; set; } = "";
+    public static readonly (string Value, string Label)[] DirectStartModes = [("race", "Race (against the field)"), ("practice", "Practice (the event's shakedown, alone)"), ("timetrial", "Time trial (alone against the clock)")];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DirectStartModeId => DirectStartMode is "practice" or "timetrial" ? DirectStartMode : "race";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool TimeTrial => DirectStartModeId == "timetrial";
+    // The chosen event for the mode (a time trial keeps its own).
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DirectStartChoice
+    {
+        get => TimeTrial ? DirectStartTimeTrialEvent : DirectStartEvent;
+        set { if (TimeTrial) DirectStartTimeTrialEvent = value; else DirectStartEvent = value; }
+    }
     // The gearbox for every race (DiRT 1: automatic or manual), "": the profile's own.
     public string Gearbox { get; set; } = "";
     // Force feedback wheel: weight (steering forces, friction) and vibration (effects), percent of the game's (0..200).

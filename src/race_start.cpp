@@ -43,6 +43,15 @@
 //      CareerManager::SetCurrentCareer("single_race")           0x6BC3F0
 //      race setup +0x10 = the vehicle (car and livery) id; the career's +0x24 = the same id
 //
+//    Practice (DIRT1VR_DIRECT_MODE=practice): the same single race, its first session, the
+//    shakedown: alone on the track, the chosen laps.
+//    Time trial (DIRT1VR_DIRECT_MODE=timetrial): Rally World's Time Trial (career "time_trial",
+//    flow tt_*), as its pane sets one up (0x4D92BB..0x4D948F): one championship with one event,
+//    whose race 0 holds one session per discipline (rally stages and hill climbs too); the
+//    session of the chosen discipline that has the chosen track, its group on that track, then
+//    SetCareer("time_trial") and the vehicle as above. Alone on the track, against the clock.
+//    main.xml: auto_load_profile -> tt_loadcars, tt_serviceareahub_waitforload -> tt_loading,
+//    and tt_openmain_rallyworldmain_dv (every way back to Rally World) -> exit_game_pc.
 // 4. The difficulty (DIRT1VR_DIRECT_DIFFICULTY, the database's difficulty id: 1 Rookie, 2 Clubman,
 //    3 Amateur, 4 Pro-Am, 5 Pro) is set as the difficulty screen DiRT skips sets it (0x4B1390): the
 //    frontend's "difficulty" and CareerManager::SetDifficulty(career, id) (0x5A6790: the field's AI
@@ -90,6 +99,10 @@ int Int(uintptr_t at, void* self) { return int(reinterpret_cast<uintptr_t>(Call(
 
 std::string target[5]; // discipline, country, track, car class, car (database names, for the log)
 int laps = 3;
+enum class Mode { Race, Practice, TimeTrial };
+Mode mode = Mode::Race;
+const char* CareerName() { return mode == Mode::TimeTrial ? "time_trial" : "single_race"; }
+const char* ModeName() { return mode == Mode::TimeTrial ? "time trial" : mode == Mode::Practice ? "practice" : "race"; }
 int difficulty = 0;  // 1-5 (database id), 0: the career's own
 int disciplineId = -1, vehicle = -1;
 int trackIds[8]{};      // the track's database ids (a name can have more than one row)
@@ -151,28 +164,47 @@ std::string RowText(const void* row) {
 
 void* Championship(void* career) { return Call(kChampionshipAt, career, 0); }
 void* Event(void* career, int e) { return Call(kEventAt, Championship(career), uintptr_t(e)); }
-void* Race(void* career, int e) { return Call(kSessionAt, Call(kRaceAt, Event(career, e), 0), 0); }
+// The championship's event e, its race 0, session s: the discipline's race (a single race
+// championship's event has one, the time trial's event one per discipline).
+void* Race(void* career, int e, int s = 0) { return Call(kSessionAt, Call(kRaceAt, Event(career, e), 0), uintptr_t(s)); }
+constexpr uintptr_t kSessionCount = 0x683770; // (event's race): its sessions
 
 // The championship event of the chosen discipline and its session group on the chosen track
 // (-1 when there is none); logs what it saw when it finds nothing.
-bool Find(void* career, int& eventIndex, int& groupIndex) {
+bool HasTrack(void* race) {
+    const int groups = race ? Int(kGroupCount, race) : 0;
+    for(int g = 0; g < groups; ++g)
+        if(IsTrack(RowId(Call(kTrack, Call(kGroupAt, race, uintptr_t(g))), 0x64))) return true;
+    return false;
+}
+
+bool Find(void* career, int& eventIndex, int& groupIndex, int& sessionIndex) {
     eventIndex = groupIndex = -1;
+    sessionIndex = 0;
     void* championship = Championship(career);
     const int events = championship ? Int(kEventCount, championship) : 0;
     for(int e = 0; e < events && eventIndex < 0; ++e) {
-        void* race = Race(career, e);
-        void* discipline = race ? Call(kDiscipline, race) : nullptr;
-        if(RowId(discipline, 4) == disciplineId) eventIndex = e;
+        void* first = Call(kRaceAt, Event(career, e), 0);
+        const int sessions = mode == Mode::TimeTrial && first ? Int(kSessionCount, first) : 1;
+        for(int s = 0; s < sessions && eventIndex < 0; ++s) {
+            void* race = Race(career, e, s);
+            void* discipline = race ? Call(kDiscipline, race) : nullptr;
+            // the time trial's event holds every discipline: the one that has the track
+            if(RowId(discipline, 4) == disciplineId && (mode != Mode::TimeTrial || HasTrack(race))) {
+                eventIndex = e;
+                sessionIndex = s;
+            }
+        }
     }
     if(eventIndex < 0) {
-        Log("race start: no event for %s (%d) in the single race career (%d events)", target[0].c_str(), disciplineId, events);
+        Log("race start: no event for %s (%d) in the %s career (%d events)", target[0].c_str(), disciplineId, CareerName(), events);
         for(int e = 0; e < events && e < 12; ++e) {
             void* race = Race(career, e);
             Log("race start:   event %d discipline %d: %s", e, RowId(race ? Call(kDiscipline, race) : nullptr, 4), RowText(race ? Call(kDiscipline, race) : nullptr).c_str());
         }
         return false;
     }
-    void* race = Race(career, eventIndex);
+    void* race = Race(career, eventIndex, sessionIndex);
     const int groups = race ? Int(kGroupCount, race) : 0;
     for(int g = 0; g < groups && groupIndex < 0; ++g)
         if(IsTrack(RowId(Call(kTrack, Call(kGroupAt, race, uintptr_t(g))), 0x64))) groupIndex = g;
@@ -192,35 +224,40 @@ bool Apply(void* store) {
     const auto get = reinterpret_cast<GetFn>(kGet);
     void* cm = get(store, nullptr, reinterpret_cast<const char*>(kCareerManagerName), 0);
     void* setup = get(store, nullptr, reinterpret_cast<const char*>(kRaceSetupName), 0);
-    void* career = cm ? Call(kCareerByName, cm, uintptr_t("single_race")) : nullptr;
+    void* career = cm ? Call(kCareerByName, cm, uintptr_t(CareerName())) : nullptr;
     if(!cm || !setup || !career) {
-        Log("race start: DiRT's career data is missing (manager %p, setup %p, single race %p)", cm, setup, career);
+        Log("race start: DiRT's career data is missing (manager %p, setup %p, %s %p)", cm, setup, CareerName(), career);
         return false;
     }
     // the reset the screen starts with, then championship 0 (the single race career has one)
     using ResetFn = void(__fastcall*)(void* career, void* edx, int);
     reinterpret_cast<ResetFn>((*reinterpret_cast<void***>(career))[6])(career, nullptr, 1);
     Call(kSetChampionship, career, 0);
-    int e = -1, g = -1;
-    if(!Find(career, e, g)) return false;
+    int e = -1, g = -1, r = 0;
+    if(!Find(career, e, g, r)) return false;
     Call(kSetEvent, Championship(career), uintptr_t(e));
     Call(kSetRace, Event(career, e), 0);
-    Call(kSetSession, Call(kRaceAt, Event(career, e), 0), 0);
-    void* race = Race(career, e);
+    Call(kSetSession, Call(kRaceAt, Event(career, e), 0), uintptr_t(r));
+    void* race = Race(career, e, r);
     Call(kSetGroup, race, uintptr_t(g));
     void* group = Call(kGroupAt, race, uintptr_t(g));
-    if(BYTE* config = static_cast<BYTE*>(Call(kSessionConfig, Call(kGroupSession, group, 0)))) *reinterpret_cast<int*>(config + 0x18) = 5;
-    if(BYTE* config = static_cast<BYTE*>(Call(kSessionConfig, Call(kGroupSession, group, 1)))) *reinterpret_cast<int*>(config + 0x18) = laps;
-    // The group's first session is the shakedown (the service area's practice, alone on the track);
-    // the race against the field is the second. DiRT goes from its service area to the session the
-    // group has: set the race, as choosing Race there does after the shakedown.
+    // The group's sessions. A single race's: the shakedown (the service area's practice, alone on
+    // the track), then the race against the field; DiRT goes from its service area to the session
+    // the group has: the race (as choosing Race there does after the shakedown), or for practice
+    // the shakedown. A time trial's: its runs against the clock.
     const int sessions = group ? *reinterpret_cast<int*>(static_cast<BYTE*>(group) + 0x1C) : 0;
-    if(sessions >= 2) Call(kSetGroupSession, group, 1);
+    const int session = mode == Mode::Race && sessions >= 2 ? 1 : 0;
+    // Rally stages and hill climbs (disciplines 4 and 7) run once, from start to finish.
+    const bool stage = disciplineId == 4 || disciplineId == 7;
+    for(int i = 0; i < sessions && i < 4 && !stage; ++i)
+        if(BYTE* config = static_cast<BYTE*>(Call(kSessionConfig, Call(kGroupSession, group, uintptr_t(i)))))
+            *reinterpret_cast<int*>(config + 0x18) = mode == Mode::Race && i == 0 ? 5 : laps;
+    if(sessions >= 2) Call(kSetGroupSession, group, uintptr_t(session));
     using SetCareer = void(__fastcall*)(void* cm, void* edx, const char* name);
-    reinterpret_cast<SetCareer>(kSetCareer[0].at)(cm, nullptr, "single_race");
+    reinterpret_cast<SetCareer>(kSetCareer[0].at)(cm, nullptr, CareerName());
     *reinterpret_cast<int*>(static_cast<BYTE*>(setup) + 0x10) = vehicle;
     if(BYTE* current = static_cast<BYTE*>(Call(kCurrentCareer, cm))) *reinterpret_cast<int*>(current + 0x24) = vehicle;
-    if(difficulty >= 1 && difficulty <= 5) {
+    if(difficulty >= 1 && difficulty <= 5 && mode == Mode::Race) {
         using ItemFn = void*(__fastcall*)(void* store, void* edx, const char* group, const char* name);
         void* item = reinterpret_cast<ItemFn>(kGet)(store, nullptr, reinterpret_cast<const char*>(kProfileGroupName), "difficulty");
         int before = -1;
@@ -232,8 +269,8 @@ bool Apply(void* store) {
         if(void* current = Call(kCurrentCareer, cm)) Call(kSetDifficulty, cm, uintptr_t(current), uintptr_t(difficulty));
         Log("race start: difficulty %d (the frontend's was %d)", difficulty, before);
     }
-    Log("race start: %s, %s (event %d, track %d, session %d of %d), vehicle %d, %d laps: loading", target[0].c_str(), target[2].c_str(), e, g,
-        sessions >= 2 ? 2 : 1, sessions, vehicle, laps);
+    Log("race start: %s: %s, %s (event %d, race %d, track %d, session %d of %d), vehicle %d, %d laps: loading", ModeName(), target[0].c_str(),
+        target[2].c_str(), e, r, g, session + 1, sessions, vehicle, laps);
     return true;
 }
 
@@ -290,8 +327,12 @@ struct Edit {
     const char* from;  // the first text after it (within 400 bytes) ...
     const char* to;    // ... becomes this
 };
+constexpr Edit kStartEdit = {"<node id=\"auto_load_profile\" >", "<link id=\"success\" node=\"initial1\"", "<link id=\"success\" node=\"sr_loadcars\""};
+constexpr Edit kTimeTrialStartEdit = {"<node id=\"auto_load_profile\" >", "<link id=\"success\" node=\"initial1\"", "<link id=\"success\" node=\"tt_loadcars\""};
 constexpr Edit kMainEdits[] = {
-    {"<node id=\"auto_load_profile\" >", "<link id=\"success\" node=\"initial1\"", "<link id=\"success\" node=\"sr_loadcars\""},
+    // Time trial: no service area, and every way back to Rally World quits DiRT.
+    {"<node id=\"tt_serviceareahub_waitforload\"", "<link node=\"tt_serviceareahub\" type=\"volatile\"", "<link node=\"tt_loading\" type=\"oneway\""},
+    {"<node id=\"tt_openmain_rallyworldmain_dv\"", "<link node=\"openmain_rallyworldmain\" type=\"oneway\"", "<link node=\"exit_game_pc\" type=\"oneway\""},
     {"<node id=\"sr_serviceareahub_waitforload\"", "<link node=\"sr_serviceareahub\" type=\"volatile\"", "<link node=\"sr_loading\" type=\"oneway\""},
     // Quit (the pause menu's, or the results screen's) quits DiRT after its usual profile save,
     // through its own shut down state (exit_game_pc, the main menu's Exit Game), instead of going
@@ -308,6 +349,11 @@ constexpr Edit kMainEdits[] = {
     {"<node id=\"sr_postracesave_retire\"", "<link id=\"skipped\" node=\"sr_openmain_rallyworldmain_dv\"", "<link id=\"skipped\" node=\"exit_game_pc\""},
 };
 bool ChangeMain(std::string& text) {
+    const Edit& start = mode == Mode::TimeTrial ? kTimeTrialStartEdit : kStartEdit;
+    if(!ReplaceOnce(text, start.after, start.from, start.to)) {
+        Log("race start: frontend\\main.xml is not the text this start knows: DiRT starts at its menus");
+        return false;
+    }
     for(const Edit& edit : kMainEdits)
         if(!ReplaceOnce(text, edit.after, edit.from, edit.to)) {
             Log("race start: frontend\\main.xml is not the text this start knows: DiRT starts at its menus");
@@ -322,10 +368,10 @@ bool Serve() {
     if(!armed) return false;
     if(careerManager) {
         __try {
-            void* career = Call(kCareerByName, careerManager, uintptr_t("single_race"));
-            int e, g;
-            if(career && !Find(career, e, g)) {
-                Log("race start: %s / %s is not in DiRT's single race career: DiRT starts at its menus", target[0].c_str(), target[2].c_str());
+            void* career = Call(kCareerByName, careerManager, uintptr_t(CareerName()));
+            int e, g, r;
+            if(career && !Find(career, e, g, r)) {
+                Log("race start: %s / %s is not in DiRT's %s career: DiRT starts at its menus", target[0].c_str(), target[2].c_str(), CareerName());
                 armed = false;
                 return false;
             }
@@ -397,6 +443,11 @@ void Install() noexcept {
         Log("race start: not available for this DiRT.exe: DiRT starts at its menus");
         return;
     }
+    wchar_t modeText[32]{};
+    if(GetEnvironmentVariableW(L"DIRT1VR_DIRECT_MODE", modeText, 32)) {
+        if(!_wcsicmp(modeText, L"practice")) mode = Mode::Practice;
+        else if(!_wcsicmp(modeText, L"timetrial")) mode = Mode::TimeTrial;
+    }
     const std::wstring copy = files::WriteChanged(L"frontend\\main.xml", "direct-start", &ChangeMain);
     if(copy.empty()) return;
     const MH_STATUS a = Hook(reinterpret_cast<void*>(enter->at), &HookLoadCarsEnter, &realLoadCarsEnter);
@@ -412,8 +463,9 @@ void Install() noexcept {
         if(difficulty < 1 || difficulty > 5) difficulty = 0;
     }
     armed = true;
-    Log("race start: on: %s, %s, %s, %s, %s, %d laps (discipline %d, track %d, vehicle %d)", target[0].c_str(), target[1].c_str(), target[2].c_str(),
+    Log("race start: on (%s): %s, %s, %s, %s, %s, %d laps (discipline %d, track %d, vehicle %d)", ModeName(), target[0].c_str(), target[1].c_str(), target[2].c_str(),
         target[3].c_str(), target[4].c_str(), laps, disciplineId, trackIds[0], vehicle);
+    if(difficulty && mode != Mode::Race) Log("race start: no difficulty (no field in %s)", ModeName());
     if(difficulty) Log("race start: difficulty %d", difficulty);
 }
 

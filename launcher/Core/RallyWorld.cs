@@ -17,9 +17,10 @@ internal static class RallyWorld
 {
     // The lists for DiRT's save as it is now, without starting DiRT; the scan's file when the save or
     // the database cannot be read.
-    public static RallyWorldLists Read(string? game)
+    public static RallyWorldLists Read(string? game, bool timeTrial = false)
     {
         if (!GameInstall.LooksLikeGame(game)) return new([], "Choose the DiRT folder first (Game, above).", false);
+        if (timeTrial) return ReadTimeTrial(game!);
         string problem;
         try
         {
@@ -44,6 +45,28 @@ internal static class RallyWorld
         return scanned.Count > 0
             ? new(scanned, $"Could not read your save directly ({problem.TrimEnd('.')}). These events were read in DiRT on {File.GetLastWriteTime(PathName):g}; Read the events in DiRT refreshes them.", false)
             : new([], $"Could not read your save directly ({problem.TrimEnd('.')}). Read the events in DiRT instead: DiRT opens on the monitor for about a minute, reads them and closes.", false);
+    }
+
+    // Rally World's Time Trial lists, from the save and the database only (the scan in DiRT reads
+    // the single race's).
+    private static RallyWorldLists ReadTimeTrial(string game)
+    {
+        try
+        {
+            var database = GameDatabase.Load(game);
+            var live = GameProfiles.Live(game, out var saveProblem);
+            if (saveProblem is null && live is null)
+                return new([], "DiRT has no save yet (a new career): launch DiRT once without Direct start and make your profile on its title screen. Then pick a time trial here.", true);
+            if (saveProblem is not null) return new([], $"Could not read your save ({saveProblem.TrimEnd('.')}), so the time trials it has unlocked are unknown.", true);
+            var lists = database.RallyWorld(live!.Unlocks, GameDatabase.TimeTrialCareer);
+            return lists.Count > 0
+                ? new(lists, $"Rally World's Time Trial: the stages and tracks your save has unlocked ({LauncherState.SaveLine(live)}), alone against the clock.", true)
+                : new([], "The game's database lists no Time Trial events.", true);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new([], $"Could not read the time trials ({error.Message.TrimEnd('.')}).", true);
+        }
     }
 
     public static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "rallyworld.json");

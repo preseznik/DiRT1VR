@@ -417,6 +417,19 @@ internal sealed class MainViewModel : ObservableObject
         get => GearboxChoices.FirstOrDefault(c => c.Id == s.Gearbox) ?? GearboxChoices[0];
         set => Set(s.Gearbox, value?.Id ?? "", v => s.Gearbox = v);
     }
+    public List<Choice> DirectStartModeChoices { get; } = LauncherSettings.DirectStartModes.Select(m => new Choice(m.Value, m.Label)).ToList();
+    public Choice DirectStartMode
+    {
+        get => DirectStartModeChoices.FirstOrDefault(c => c.Id == s.DirectStartModeId) ?? DirectStartModeChoices[0];
+        set
+        {
+            if ((value?.Id ?? "race") == s.DirectStartModeId) return;
+            s.DirectStartMode = value?.Id ?? "race";
+            LoadDirectStart(); // the time trial has its own events
+            Raise(nameof(DirectStartMode), nameof(DirectStartIsRace));
+        }
+    }
+    public bool DirectStartIsRace => s.DirectStartModeId == "race";
     public List<Choice> Disciplines { get; private set; } = [];
     public List<Choice> Countries { get; private set; } = [];
     public List<Choice> Tracks { get; private set; } = [];
@@ -438,9 +451,9 @@ internal sealed class MainViewModel : ObservableObject
 
     private void LoadDirectStart()
     {
-        lists = RallyWorld.Read(GameFolder);
+        lists = RallyWorld.Read(GameFolder, s.TimeTrial);
         rallyWorld = lists.Disciplines;
-        var saved = s.DirectStartEvent.Split('|');
+        var saved = s.DirectStartChoice.Split('|');
         var picks = saved.Length == 5 ? saved : null;
         fillingDirectStart = true;
         Disciplines = Choices(rallyWorld.Select(d => d.Id));
@@ -483,7 +496,7 @@ internal sealed class MainViewModel : ObservableObject
     {
         if (fillingDirectStart) return;
         var picks = new[] { discipline, country, track, carClass, car }.Select(c => c?.Id ?? "").ToArray();
-        if (picks.All(p => p.Length > 0)) s.DirectStartEvent = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
+        if (picks.All(p => p.Length > 0)) s.DirectStartChoice = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
     }
 
     // ---- Game profiles (DiRT's careers)

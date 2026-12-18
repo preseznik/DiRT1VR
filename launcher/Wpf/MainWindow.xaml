@@ -117,8 +117,11 @@
                             <w:Section Title="Direct start">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartHelp}" Margin="0,0,0,6" />
-                                    <CheckBox Content="Start straight into this Rally World race" IsChecked="{Binding DirectStart}" IsEnabled="{Binding CanTickDirectStart}"
+                                    <CheckBox Content="Start straight into this Rally World event" IsChecked="{Binding DirectStart}" IsEnabled="{Binding CanTickDirectStart}"
                                               ToolTip="The mod sets the race below up inside DiRT and DiRT goes straight to it: no title screen, menus or key presses (about 20 seconds). VR and monitor." />
+                                    <w:Field Label="Mode" ToolTip="Race: Rally World's single race against the field. Practice: the same event's shakedown, alone on the track. Time trial: Rally World's Time Trial, alone against the clock (rally stages and hill climbs too).">
+                                        <ComboBox ItemsSource="{Binding DirectStartModeChoices}" SelectedItem="{Binding DirectStartMode}" MinWidth="220" AutomationProperties.Name="Direct start mode" />
+                                    </w:Field>
                                     <StackPanel Visibility="{Binding DirectStartAvailable, Converter={x:Static w:ShownWhen.Instance}}">
                                         <w:Field Label="Discipline" ToolTip="Rally World's disciplines your save has.">
                                             <ComboBox ItemsSource="{Binding Disciplines}" SelectedItem="{Binding Discipline}" AutomationProperties.Name="Discipline" />
@@ -135,11 +138,11 @@
                                         <w:Field Label="Car" ToolTip="Your car (its first livery).">
                                             <ComboBox ItemsSource="{Binding Cars}" SelectedItem="{Binding Car}" AutomationProperties.Name="Car" />
                                         </w:Field>
-                                        <w:Field Label="Laps" ToolTip="For circuit races; stages ignore it.">
+                                        <w:Field Label="Laps" ToolTip="For circuits; rally stages and hill climbs run once.">
                                             <ComboBox ItemsSource="{Binding LapChoices}" SelectedItem="{Binding Laps}" MinWidth="80" AutomationProperties.Name="Laps" />
                                         </w:Field>
                                         <w:Field Label="Difficulty" ToolTip="The field's pace and how much damage hurts, as on DiRT's difficulty screen (Rookie to Pro). DiRT's own: the difficulty DiRT has for the single race.">
-                                            <ComboBox ItemsSource="{Binding DifficultyChoices}" SelectedItem="{Binding Difficulty}" MinWidth="120" AutomationProperties.Name="Difficulty" />
+                                            <ComboBox ItemsSource="{Binding DifficultyChoices}" SelectedItem="{Binding Difficulty}" MinWidth="120" AutomationProperties.Name="Difficulty" IsEnabled="{Binding DirectStartIsRace}" />
                                         </w:Field>
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartNote}" Margin="0,6,0,0" />

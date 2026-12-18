@@ -99,12 +99,13 @@ internal sealed class MainForm : Form
     private GameTelemetry? telemetryRead; // what the game's file held when it was read
     private readonly Button drivingButton = new() { Text = "Set up…", AutoSize = true };
     private readonly Label drivingSummary = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Padding = new Padding(6, 8, 0, 0) };
-    private readonly CheckBox directStart = new() { Text = "Start straight into this Rally World race", AutoSize = true };
+    private readonly CheckBox directStart = new() { Text = "Start straight into this Rally World event", AutoSize = true };
     private readonly ComboBox dsDiscipline = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox dsCountry = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox dsTrack = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox dsClass = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     private readonly ComboBox dsCar = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    private readonly ComboBox dsMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
     private readonly NumericUpDown dsLaps = new() { Minimum = 1, Maximum = 5, Value = 3, Width = 60 };
     private readonly ComboBox dsDifficulty = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
     private readonly ComboBox dsGearbox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
@@ -379,12 +380,23 @@ internal sealed class MainForm : Form
         var directTable = Table();
         Span(directTable, dsHelp);
         Span(directTable, directStart, "The mod sets the race below up inside DiRT and DiRT goes straight to it: no title screen, menus or key presses (about 20 seconds). VR and monitor.");
+        Row(directTable, "Mode", dsMode, "Race: Rally World's single race against the field. Practice: the same event's shakedown, alone on the track. Time trial: Rally World's Time Trial, alone against the clock (rally stages and hill climbs too).");
+        foreach (var (_, label) in LauncherSettings.DirectStartModes) dsMode.Items.Add(label);
+        dsMode.SelectedIndexChanged += (_, _) =>
+        {
+            if (dsFilling || dsMode.SelectedIndex < 0) return;
+            var chosen = LauncherSettings.DirectStartModes[dsMode.SelectedIndex].Value;
+            if (chosen == settings.DirectStartModeId) return;
+            CollectDirectStart(); // the picks of the mode it leaves
+            settings.DirectStartMode = chosen;
+            ShowDirectStart(); // the time trial has its own events
+        };
         Row(directTable, "Discipline", dsDiscipline, "Rally World's disciplines your save has.");
         Row(directTable, "Country", dsCountry, "Where the event is.");
         Row(directTable, "Track", dsTrack, "The stage or circuit.");
         Row(directTable, "Car class", dsClass, "The class, then the car.");
         Row(directTable, "Car", dsCar, "Your car (its first livery).");
-        Row(directTable, "Laps", dsLaps, "For circuit races; stages ignore it.");
+        Row(directTable, "Laps", dsLaps, "For circuits; rally stages and hill climbs run once.");
         Row(directTable, "Difficulty", dsDifficulty, "The field's pace and how much damage hurts, as on DiRT's difficulty screen (Rookie to Pro). DiRT's own: the difficulty DiRT has for the single race.");
         foreach (var (_, label) in LauncherSettings.Difficulties) dsDifficulty.Items.Add(label);
         foreach (var (_, label) in LauncherSettings.Gearboxes) dsGearbox.Items.Add(label);
@@ -1044,12 +1056,16 @@ internal sealed class MainForm : Form
 
     private void ShowDirectStart()
     {
-        dsLists = RallyWorld.Read(folder.Text);
+        dsLists = RallyWorld.Read(folder.Text, settings.TimeTrial);
         rallyWorld = dsLists.Disciplines;
+        dsFilling = true;
+        dsMode.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.DirectStartModes, m => m.Value == settings.DirectStartModeId));
+        dsFilling = false;
+        dsDifficulty.Enabled = settings.DirectStartModeId == "race";
         dsLaps.Value = Math.Clamp(settings.DirectStartLaps, 1, 5);
         dsDifficulty.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.Difficulties, d => d.Value == settings.DirectStartDifficulty));
         dsGearbox.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.Gearboxes, g => g.Value == settings.Gearbox));
-        var saved = settings.DirectStartEvent.Split('|');
+        var saved = settings.DirectStartChoice.Split('|');
         string Saved(int i) => saved.Length == 5 ? saved[i] : "";
         dsFilling = true;
         Fill(dsDiscipline, rallyWorld.Select(d => d.Id), Saved(0));
@@ -1127,7 +1143,7 @@ internal sealed class MainForm : Form
         if (dsDifficulty.SelectedIndex >= 0) settings.DirectStartDifficulty = LauncherSettings.Difficulties[dsDifficulty.SelectedIndex].Value;
         if (dsGearbox.SelectedIndex >= 0) settings.Gearbox = LauncherSettings.Gearboxes[dsGearbox.SelectedIndex].Value;
         var picks = new[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar }.Select(b => (b.SelectedItem as Choice)?.Id ?? "").ToArray();
-        if (picks.All(p => p.Length > 0)) settings.DirectStartEvent = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
+        if (picks.All(p => p.Length > 0)) settings.DirectStartChoice = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
         if (rallyWorld.Count > 0) settings.DirectStart = directStart.Checked;
     }
 

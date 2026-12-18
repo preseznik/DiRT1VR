@@ -84,7 +84,11 @@ internal sealed class GameDatabase
     // The Rally World single race lists for a save's unlocks: each discipline of the Single Race
     // career, its unlocked tracks by country, and its car classes (those the main career races it in)
     // that have an unlocked car.
-    public List<RallyDiscipline> RallyWorld(IReadOnlyDictionary<int, bool> unlocks)
+    // Rally World's career names in the database: its Single Race, and its Time Trial (one
+    // championship whose event holds one race per discipline, rally stages and hill climbs too).
+    public const string SingleRaceCareer = "cmr6db_Single_Race_career_name", TimeTrialCareer = "cmr6db_time_trial_career_name";
+
+    public List<RallyDiscipline> RallyWorld(IReadOnlyDictionary<int, bool> unlocks, string career = SingleRaceCareer)
     {
         static string F(Dictionary<string, string> row, string name) => row.TryGetValue(name, out var v) ? v : "";
         Dictionary<string, Dictionary<string, string>> ById(string table) =>
@@ -139,13 +143,18 @@ internal sealed class GameDatabase
 
         var result = new List<RallyDiscipline>();
         var seen = new HashSet<string>();
-        foreach (var c in Championships("cmr6db_Single_Race_career_name"))
+        // Per discipline, in the order the career's championships and races list them.
+        var byDiscipline = new Dictionary<string, SortedDictionary<string, SortedSet<string>>>();
+        var order = new List<string>();
+        foreach (var c in Championships(career))
         {
-            var byCountry = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-            string? discipline = null;
             foreach (var (d, race) in Races(c))
             {
-                discipline ??= d;
+                if (!byDiscipline.TryGetValue(d, out var byCountry))
+                {
+                    byDiscipline[d] = byCountry = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+                    order.Add(d);
+                }
                 foreach (var group in groupsOf[F(race, "id")])
                 {
                     if (!models.TryGetValue(F(group, "track_model_id"), out var model)) continue;
@@ -157,7 +166,11 @@ internal sealed class GameDatabase
                     list.Add(F(track, "name_string_id"));
                 }
             }
-            if (discipline is null || !disciplines.TryGetValue(discipline, out var disciplineRow) || !seen.Add(discipline)) continue;
+        }
+        foreach (var discipline in order)
+        {
+            var byCountry = byDiscipline[discipline];
+            if (!disciplines.TryGetValue(discipline, out var disciplineRow) || !seen.Add(discipline)) continue;
             var classList = new List<RallyClass>();
             foreach (var classId in (classesOf.TryGetValue(discipline, out var set) ? set : []).OrderBy(id => int.TryParse(id, out var n) ? n : int.MaxValue))
             {

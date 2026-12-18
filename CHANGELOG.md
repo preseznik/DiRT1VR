@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.14
+
+- Direct start **Mode**: **Race** (Rally World's single race against the field, as before),
+  **Practice** (the same event's shakedown: alone on the track, the laps you pick) or **Time trial**
+  (Rally World's Time Trial: alone against the clock, with rally stages and hill climbs as well as
+  the circuits). The time trial keeps its own choice of stage and car; its lists are what your save
+  has unlocked. Exit in the pause menu and Quit after the run quit DiRT, as for a race.
+
 ## 0.2.13
 
 - The frame rate display shows the game's CPU load: all cores, and its busiest thread (near 100 %
