@@ -36,6 +36,8 @@ Uninstalling first puts back anything an unfinished session left in the game fol
    not start, the launcher says why when the game closes.
 3. Connect the headset and click **Launch VR**. The launcher puts `d3d9.dll` into the game folder,
    starts `DiRT.exe`, and takes the file out again when the game closes.
+   For a desktop shortcut without the launcher window: `DiRT1VR.exe --no-ui` (the saved settings,
+   in VR; add `--flat` for the monitor).
 4. The keys below are the defaults; the launcher's Controls section changes them and adds a
    controller or wheel button for recentring. Ctrl+Delete recentres: the menu screen in front of you, or the seat in a race. Ctrl+F shows or hides the frame rate display. F9 switches the race between 3D and the flat screen.
 5. Tab, or Back on an Xbox controller, opens the VR settings panel (in a race or in the menus): seat,
