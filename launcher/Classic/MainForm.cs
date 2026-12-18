@@ -11,6 +11,8 @@ internal sealed class MainForm : Form
     private readonly ValueSlider eyePercent = new(50, 150, 5, "%");
     private readonly ValueSlider fovPercent = new(70, 100, 5, "%");
     private readonly ValueSlider rumblePercent = new(100, 400, 25, "%");
+    private readonly ValueSlider rumbleEngine = new(0, 100, 5, "%");
+    private readonly ValueSlider rumbleBraking = new(0, 100, 5, "%");
     private readonly ComboBox msaa = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "The game's setting", "Off", "2x", "4x" } };
     private readonly Label eyeSize = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
     private readonly ValueSlider screenDistance = new(50, 1000, 10, "cm");
@@ -248,6 +250,8 @@ internal sealed class MainForm : Form
         };
         ShowDriving();
         Row(controls, "Controller rumble", rumblePercent, "How strong an Xbox controller's rumble is: 100 % is the game's own, which is weak on a controller. More makes weak rumble stronger; full rumble stays full.");
+        Row(controls, "Engine rumble", rumbleEngine, "Rumble from the engine on the controller you drive with: stronger as it revs, a pulse at the limiter. 0 % is off.");
+        Row(controls, "Braking rumble", rumbleBraking, "Rumble when you brake, stronger with the brake and the speed, and a fast pulse when a wheel locks. 0 % is off.");
         Span(controls, levelHorizon, "Recentring turns the view to where you look but keeps the horizon level. Off: it also takes your head's tilt.");
         Row(controls, "Recentre", recenterKey, "Recentres the cockpit (or the menu screen). Click, then press the key with Ctrl, Alt or Shift if you want.");
         var button = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0), WrapContents = true };
@@ -711,6 +715,8 @@ internal sealed class MainForm : Form
         eyePercent.Value = settings.EyePercent;
         fovPercent.Value = Math.Clamp(settings.FovPercent, 70, 100);
         rumblePercent.Value = Math.Clamp(settings.RumblePercent, 100, 400);
+        rumbleEngine.Value = Math.Clamp(settings.RumbleEngine, 0, 100);
+        rumbleBraking.Value = Math.Clamp(settings.RumbleBraking, 0, 100);
         msaa.SelectedIndex = settings.Msaa switch { < 0 => 0, 0 or 1 => 1, 2 => 2, _ => 3 };
         eyeSize.Text = LauncherState.EyeSizeNote();
         ShowPlacement();
@@ -775,6 +781,8 @@ internal sealed class MainForm : Form
         settings.EyePercent = eyePercent.Value;
         settings.FovPercent = fovPercent.Value;
         settings.RumblePercent = rumblePercent.Value;
+        settings.RumbleEngine = rumbleEngine.Value;
+        settings.RumbleBraking = rumbleBraking.Value;
         settings.Msaa = msaa.SelectedIndex switch { 0 => -1, 1 => 0, 2 => 2, _ => 4 };
         settings.ScreenDistanceCm = screenDistance.Value;
         settings.ScreenWidthCm = screenWidth.Value;

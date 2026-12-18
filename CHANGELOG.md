@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.8
+
+- Controller rumble from the **engine** (stronger as it revs, a pulse at the limiter) and from
+  **braking** (stronger with the brake and the speed, a fast pulse when a wheel locks), on top of
+  the game's own, as in the sibling mods. Launcher, Controls: Engine rumble (default 40 %) and
+  Braking rumble (default 60 %); 0 % turns each off. Only the controller you drive with gets it
+  (its input moved in the last 20 s: DiRT also rumbles a controller nobody uses), and it stops
+  when the race pauses or ends.
+- It reads the car straight from the game (engine speed and the car's top, throttle, brake, speed,
+  the wheels' speeds): DiRT's telemetry setting is not needed and not changed, so SimHub or a
+  motion rig keep it as they have it.
+- Development: tools/rumble-check.ps1 (the virtual pad drives, brakes hard; a control run with
+  both off); the test pad takes a left trigger.
+
 ## 0.2.7
 
 - Race HUD: **follows your view** (on: it stays at the same place ahead of your eyes wherever you

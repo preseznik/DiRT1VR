@@ -26,6 +26,9 @@ bool Install() noexcept;
 // panel, which takes away the buttons it uses while open (and its open button always).
 using PadSource = DWORD (*)(DWORD user, XINPUT_STATE* state, DWORD result);
 void SetTestPad(PadSource source) noexcept;
+// The controller rumble (pad_rumble.cpp) watches what each controller reads, before the panel's filter.
+using PadObserver = void (*)(DWORD user, const XINPUT_GAMEPAD& pad);
+void SetPadObserver(PadObserver observer) noexcept;
 bool InstallPad() noexcept;
 // The settings panel's view: every connected controller combined (buttons or-ed, the strongest
 // stick), before the panel's own filter. False when none is connected.

@@ -17,6 +17,10 @@ internal sealed class LauncherSettings
     public int FovPercent { get; set; } = 100;
     // Controller rumble strength, percent of the game's own (100..400).
     public int RumblePercent { get; set; } = 100;
+    // Rumble from the engine (its revs, and the limiter) and from braking (and wheel locks), percent
+    // (0..100, 0 off), added to the game's own on the controller you drive with.
+    public int RumbleEngine { get; set; } = 40;
+    public int RumbleBraking { get; set; } = 60;
     // Names of implicit OpenXR API layers turned off for DiRT (by their DISABLE_ variable).
     public List<string> DisabledLayers { get; set; } = [];
     public int HudDistanceCm { get; set; } = 200;
@@ -84,6 +88,8 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
         environment["DIRT1VR_RUMBLE"] = Number(Math.Clamp(RumblePercent, 100, 400));
+        environment["DIRT1VR_RUMBLE_ENGINE"] = Number(Math.Clamp(RumbleEngine, 0, 100));
+        environment["DIRT1VR_RUMBLE_BRAKING"] = Number(Math.Clamp(RumbleBraking, 0, 100));
         if (DirectStart && DirectStartEvent.Split('|') is { Length: 5 } parts && parts.All(p => p.Length > 0))
         {
             environment["DIRT1VR_DIRECT_START"] = DirectStartEvent + "|" + Number(Math.Clamp(DirectStartLaps, 1, 5));
@@ -136,6 +142,8 @@ internal sealed class LauncherSettings
         Msaa = from.Msaa;
         FovPercent = from.FovPercent;
         RumblePercent = from.RumblePercent;
+        RumbleEngine = from.RumbleEngine;
+        RumbleBraking = from.RumbleBraking;
         HudDistanceCm = from.HudDistanceCm;
         HudWidthCm = from.HudWidthCm;
         HudHeightCm = from.HudHeightCm;

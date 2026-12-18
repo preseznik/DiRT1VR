@@ -301,6 +301,12 @@
                                     <w:Field Label="Controller rumble" ToolTip="How strong an Xbox controller's rumble is: 100 % is the game's own, which is weak on a controller. More makes weak rumble stronger; full rumble stays full.">
                                         <w:UnitSlider Minimum="100" Maximum="400" Step="25" Unit="%" Value="{Binding RumblePercent}" AutomationProperties.Name="Controller rumble" />
                                     </w:Field>
+                                    <w:Field Label="Engine rumble" ToolTip="Rumble from the engine on the controller you drive with: stronger as it revs, a pulse at the limiter. 0 % is off.">
+                                        <w:UnitSlider Minimum="0" Maximum="100" Step="5" Unit="%" Value="{Binding RumbleEngine}" AutomationProperties.Name="Engine rumble" />
+                                    </w:Field>
+                                    <w:Field Label="Braking rumble" ToolTip="Rumble when you brake, stronger with the brake and the speed, and a fast pulse when a wheel locks. 0 % is off.">
+                                        <w:UnitSlider Minimum="0" Maximum="100" Step="5" Unit="%" Value="{Binding RumbleBraking}" AutomationProperties.Name="Braking rumble" />
+                                    </w:Field>
                                     <CheckBox Content="Keep the horizon level when recentring (Ctrl+Delete)" IsChecked="{Binding LevelHorizon}"
                                               ToolTip="Recentring turns the view to where you look but keeps the horizon level. Off: it also takes your head's tilt." />
                                     <w:Field Label="Recentre" ToolTip="Recentres the cockpit (or the menu screen). Click, then press the key with Ctrl, Alt or Shift if you want.">

@@ -11,7 +11,7 @@
 //
 // With DIRT1VR_TEST_PAD=1 a test script drives the game by writing one line to
 // <log folder>\pad.state; each new SEQUENCE number is one input:
-//   "SEQUENCE BUTTONS [HOLD_MS [RIGHT_TRIGGER [LEFT_X]]]"  XInput pad 0 (always connected): BUTTONS
+//   "SEQUENCE BUTTONS [HOLD_MS [RIGHT_TRIGGER [LEFT_X [LEFT_TRIGGER]]]]"  XInput pad 0 (always connected): BUTTONS
 //                                                         is an XINPUT_GAMEPAD_* mask, decimal or 0x hex
 //   "SEQUENCE k KEY[,KEY...] [HOLD_MS]"                   DirectInput keyboard: DIK_* scan codes
 // held for HOLD_MS (default 150). Real devices keep working; their input is combined with the test's.
@@ -28,7 +28,7 @@ wchar_t statePath[MAX_PATH]{};
 ULONGLONG lastRead = 0, holdUntil = 0;
 long lastSequence = -1;
 WORD buttons = 0;
-BYTE rightTrigger = 0;
+BYTE rightTrigger = 0, leftTrigger = 0;
 SHORT leftX = 0;
 DWORD packet = 0;
 BYTE keys[8]{};
@@ -82,21 +82,22 @@ void Poll() {
             token = *end == ',' ? end + 1 : end;
         }
         buttons = 0;
-        rightTrigger = 0;
+        rightTrigger = leftTrigger = 0;
         leftX = 0;
         vkCount = 0;
         Log("test pad: sequence %ld keys %s for %u ms", sequence, list, hold);
     } else {
-        unsigned mask = 0, trigger = 0;
+        unsigned mask = 0, trigger = 0, left = 0;
         int x = 0;
-        sscanf_s(text, "%*ld %i %u %u %d", &mask, &hold, &trigger, &x);
+        sscanf_s(text, "%*ld %i %u %u %d %u", &mask, &hold, &trigger, &x, &left);
+        leftTrigger = BYTE(left > 255 ? 255 : left);
         buttons = WORD(mask);
         rightTrigger = BYTE(trigger > 255 ? 255 : trigger);
         leftX = SHORT(x < -32768 ? -32768 : x > 32767 ? 32767 : x);
         keyCount = 0;
         vkCount = 0;
         ++packet;
-        Log("test pad: sequence %ld buttons %04x for %u ms, right trigger %u, left x %d", sequence, mask, hold, trigger, x);
+        Log("test pad: sequence %ld buttons %04x for %u ms, right trigger %u, left x %d, left trigger %u", sequence, mask, hold, trigger, x, left);
     }
     holdUntil = now + hold;
 }
@@ -111,6 +112,7 @@ DWORD TestState(DWORD user, XINPUT_STATE* state, DWORD result) {
     if(Held()) {
         state->Gamepad.wButtons |= buttons;
         if(rightTrigger) state->Gamepad.bRightTrigger = rightTrigger;
+        if(leftTrigger) state->Gamepad.bLeftTrigger = leftTrigger;
         if(leftX) state->Gamepad.sThumbLX = leftX;
     }
     state->dwPacketNumber += packet * 2 + (Held() ? 1 : 0);

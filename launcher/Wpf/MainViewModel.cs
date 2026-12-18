@@ -266,6 +266,8 @@ internal sealed class MainViewModel : ObservableObject
 
     public string DrivingSummary => LauncherState.DrivingSummary();
     public int RumblePercent { get => Math.Clamp(s.RumblePercent, 100, 400); set => Set(s.RumblePercent, value, v => s.RumblePercent = v); }
+    public int RumbleEngine { get => Math.Clamp(s.RumbleEngine, 0, 100); set => Set(s.RumbleEngine, value, v => s.RumbleEngine = v); }
+    public int RumbleBraking { get => Math.Clamp(s.RumbleBraking, 0, 100); set => Set(s.RumbleBraking, value, v => s.RumbleBraking = v); }
     public bool LevelHorizon { get => s.LevelHorizon; set => Set(s.LevelHorizon, value, v => s.LevelHorizon = v); }
     public Shortcut RecenterKey { get => new(s.RecenterKey, s.RecenterMods); set { (s.RecenterKey, s.RecenterMods) = (value.Key, value.Mods); RaiseKeys(); } }
     public Shortcut PanelKey { get => new(s.PanelKey, 0); set { s.PanelKey = value.Key; RaiseKeys(); } }

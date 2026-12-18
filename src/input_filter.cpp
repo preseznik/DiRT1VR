@@ -67,6 +67,7 @@ HRESULT STDMETHODCALLTYPE HookDeviceData(IDirectInputDevice8A* device, DWORD siz
 using GetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 GetStateFn realGetState{};
 PadSource testPad{};
+PadObserver observer{};
 
 DWORD RawState(DWORD user, XINPUT_STATE* state) {
     DWORD result = realGetState(user, state);
@@ -77,6 +78,7 @@ DWORD RawState(DWORD user, XINPUT_STATE* state) {
 DWORD WINAPI HookGetState(DWORD user, XINPUT_STATE* state) {
     const DWORD result = RawState(user, state);
     if(result != ERROR_SUCCESS || !state) return result;
+    if(observer) observer(user, state->Gamepad);
     const WORD blocked = panel::BlockedPadButtons(state->Gamepad.wButtons);
     if(blocked) {
         state->Gamepad.wButtons &= WORD(~blocked);
@@ -93,6 +95,7 @@ DWORD WINAPI HookGetState(DWORD user, XINPUT_STATE* state) {
 } // namespace
 
 void SetTestPad(PadSource source) noexcept { testPad = source; }
+void SetPadObserver(PadObserver watch) noexcept { observer = watch; }
 
 bool InstallPad() noexcept {
     static bool done = false;
