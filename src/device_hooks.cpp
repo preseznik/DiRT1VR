@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "common.h"
 #include "vr_screen.h"
 #include "stereo.h"
@@ -159,6 +160,40 @@ DWORD WINAPI StallWatch(void*) {
     }
 }
 
+#ifdef DIRT1VR_TEST_HOOKS
+// Test builds: the back buffer as a BMP in the log folder at the frame DIRT1VR_TEST_FLAT_SHOT
+// names (flat screen checks; a window capture of D3D9 comes out black).
+void TestFlatShot(IDirect3DDevice9* device) {
+    static const unsigned at = [] { wchar_t v[16]{}; return GetEnvironmentVariableW(L"DIRT1VR_TEST_FLAT_SHOT", v, 16) ? unsigned(_wtoi(v)) : 0u; }();
+    static unsigned frame = 0;
+    if(!at || ++frame != at || !GetConfig().logDir[0]) return;
+    IDirect3DSurface9 *back{}, *plain{}, *copy{};
+    D3DSURFACE_DESC desc{};
+    if(FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || FAILED(back->GetDesc(&desc))) { if(back) back->Release(); return; }
+    bool ok = SUCCEEDED(device->CreateRenderTarget(desc.Width, desc.Height, desc.Format, D3DMULTISAMPLE_NONE, 0, TRUE, &plain, nullptr)) &&
+              SUCCEEDED(device->StretchRect(back, nullptr, plain, nullptr, D3DTEXF_NONE)) &&
+              SUCCEEDED(device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &copy, nullptr)) &&
+              SUCCEEDED(device->GetRenderTargetData(plain, copy));
+    D3DLOCKED_RECT locked{};
+    if(ok && SUCCEEDED(copy->LockRect(&locked, nullptr, D3DLOCK_READONLY))) {
+        wchar_t path[MAX_PATH];
+        swprintf_s(path, L"%s\\flat-%u.bmp", GetConfig().logDir, at);
+        if(FILE* f = _wfopen(path, L"wb")) {
+            BITMAPFILEHEADER file{0x4D42, DWORD(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) + desc.Width * desc.Height * 4), 0, 0,
+                                  DWORD(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER))};
+            BITMAPINFOHEADER info{sizeof info, LONG(desc.Width), -LONG(desc.Height), 1, 32, BI_RGB};
+            fwrite(&file, sizeof file, 1, f);
+            fwrite(&info, sizeof info, 1, f);
+            for(UINT y = 0; y < desc.Height; ++y) fwrite(static_cast<BYTE*>(locked.pBits) + y * locked.Pitch, desc.Width * 4, 1, f);
+            fclose(f);
+            Log("test: flat shot %ls (%ux%u, format %d)", path, desc.Width, desc.Height, int(desc.Format));
+        }
+        copy->UnlockRect();
+    } else Log("test: flat shot failed");
+    for(IDirect3DSurface9* surface : {back, plain, copy}) if(surface) surface->Release();
+}
+#endif
+
 HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     if(!presentThreadId) {
         presentThreadId = GetCurrentThreadId();
@@ -168,6 +203,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, c
 #ifdef DIRT1VR_TEST_HOOKS
     crash_watch::TestTick();
     fe_watch::Tick();
+    TestFlatShot(device);
 #endif
     probe::OnPresent(device);
     stereo::BeforePresent(device);
