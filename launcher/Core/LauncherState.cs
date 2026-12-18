@@ -87,6 +87,20 @@ internal static partial class LauncherState
         return null;
     }
 
+    // Photo Mode's photos and the 3D screenshots (screenshot.cpp).
+    public static string PhotosFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "DiRT 1 VR");
+    public const string PhotoHelp =
+        "In a race, pause it and press P (or click the controller's right stick): a free camera, with the race frozen and the " +
+        "menu and HUD hidden. Move with W A S D and E / Q (left stick, triggers), look with the mouse (right stick), " +
+        "P or A saves a photo, Esc or B goes back to the pause menu. The panel lists every control; H or View hides it. " +
+        "In VR you look around with the headset and photos hold both eyes side by side.";
+    public static string? OpenPhotos()
+    {
+        Directory.CreateDirectory(PhotosFolder);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{PhotosFolder}\"") { UseShellExecute = false });
+        return null;
+    }
+
     public static void OpenUrl(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
 
     // The Xbox controller buttons that can open the VR settings panel (not the ones it uses: D-pad,

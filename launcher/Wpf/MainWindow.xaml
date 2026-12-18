@@ -158,6 +158,19 @@
                 <TabItem Header="02  VR" AutomationProperties.Name="VR">
                     <ScrollViewer Style="{StaticResource PageScroll}">
                         <StackPanel>
+                            <w:Section Title="Photos">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding PhotoHelp}" Margin="0,0,0,6" />
+                                    <CheckBox Content="Photo Mode (P or the right-stick click in a paused race)" IsChecked="{Binding PhotoMode}"
+                                              ToolTip="A free camera in a paused race, in VR and on the monitor. Off: P and the right-stick click do nothing extra." />
+                                    <CheckBox Content="Save as JPEG (100 % quality, about half the size of a PNG)" IsChecked="{Binding PhotoJpeg}"
+                                              ToolTip="Photo Mode's photos and the 3D screenshots (Ctrl+F12). Off: PNG." />
+                                    <CheckBox Content="Save VR photos cross-eyed (right eye on the left)" IsChecked="{Binding PhotoCross}"
+                                              ToolTip="For cross-eyed viewing; the file name ends in -CROSS. Off: left eye on the left (-SBS), for side-by-side viewers." />
+                                    <Button Content="Open photos folder" Command="{Binding OpenPhotos}" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                            ToolTip="Pictures\DiRT 1 VR, in Explorer." />
+                                </StackPanel>
+                            </w:Section>
                             <w:Section Title="VR runtime">
                                 <StackPanel>
                                     <w:Field Label="VR runtime" ToolTip="The OpenXR runtime for DiRT. Default is Windows' active runtime; the others are used for DiRT only.">
@@ -372,7 +385,7 @@
                                     <w:Field Label="Frame rate display" ToolTip="Shows or hides the frame rate in the headset.">
                                         <w:ShortcutBox Value="{Binding FpsKey}" AutomationProperties.Name="Frame rate display key" />
                                     </w:Field>
-                                    <w:Field Label="3D screenshot" ToolTip="In the cockpit: both eyes side by side as a PNG in Pictures\DiRT 1 VR.">
+                                    <w:Field Label="3D screenshot" ToolTip="In the cockpit: both eyes side by side in Pictures\DiRT 1 VR (JPEG or PNG: see Photos).">
                                         <w:ShortcutBox Value="{Binding ShotKey}" AutomationProperties.Name="3D screenshot key" />
                                     </w:Field>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding KeyHelp}" Margin="0,8,0,0" />

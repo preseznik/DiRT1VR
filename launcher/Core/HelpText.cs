@@ -15,7 +15,9 @@ internal static class HelpText
         "  Ctrl+numpad    move the seat: 8/2 forward/back, 4/6 left/right, 9/3 up/down, 5 back to the game's camera\r\n" +
         "  Ctrl+F         frame rate display in the headset\r\n" +
         "  Ctrl+F12       3D screenshot (both eyes, Pictures\\DiRT 1 VR)\r\n" +
-        "  F9             the race in 3D or on the flat screen\r\n\r\n" +
+        "  F9             the race in 3D or on the flat screen\r\n" +
+        "  P              Photo Mode in a paused race (or the controller's right-stick click): a free camera; P or A saves\r\n" +
+        "                 a photo, Esc or B goes back to the pause menu, H or View hides the panel\r\n\r\n" +
         "Seats\r\n" +
         "  The seat is saved per car. A car without its own seat uses the seat for all cars. The launcher lists and resets them.\r\n\r\n" +
         "If something goes wrong\r\n" +

@@ -25,6 +25,7 @@ namespace dirt1vr::crash_watch { void Install() noexcept; }
 namespace dirt1vr::startup_movies { void Install() noexcept; }
 namespace dirt1vr::osd_parts { void Install() noexcept; }
 namespace dirt1vr::pad_rumble { void Install() noexcept; }
+namespace dirt1vr::photo { void Install() noexcept; bool Requested() noexcept; }
 namespace dirt1vr::ffb_scale { void Install() noexcept; }
 namespace dirt1vr::gearbox { void Install() noexcept; }
 namespace dirt1vr::background_play { void Install() noexcept; }
@@ -134,8 +135,9 @@ static void OnGameCodeReady() {
     test_pad::Install();
     fe_watch::Install();
 #endif
-    if(GetConfig().vr || direct_start::Requested()) input::Install(); // the settings panel's keys stay away from the game; the direct start's go to it
-    if(GetConfig().vr) input::InstallPad(); // and its controller buttons
+    photo::Install(); // before the input hooks and stereo, which ask whether it is on
+    if(GetConfig().vr || direct_start::Requested() || photo::Requested()) input::Install(); // the settings panel's keys stay away from the game; the direct start's go to it
+    if(GetConfig().vr || photo::Requested()) input::InstallPad(); // and its controller buttons
     probe::Install();
     window_pause::Install();
     cockpit_start::Install();

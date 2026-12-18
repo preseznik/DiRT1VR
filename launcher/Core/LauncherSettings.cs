@@ -91,6 +91,9 @@ internal sealed class LauncherSettings
         if (hidden.Count > 0) environment["DIRT1VR_HUD_HIDE"] = string.Join(",", hidden);
         environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
         environment["DIRT1VR_BACKGROUND_PLAY"] = BackgroundPlay ? "1" : "0";
+        environment["DIRT1VR_PHOTO_MODE"] = PhotoMode ? "1" : "0";
+        environment["DIRT1VR_PHOTO_JPEG"] = PhotoJpeg ? "1" : "0";
+        environment["DIRT1VR_PHOTO_CROSS"] = PhotoCross ? "1" : "0";
         environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
         environment["DIRT1VR_HIDE_DRIVER"] = HideDriver ? "1" : "0";
         environment["DIRT1VR_HIDE_CODRIVER"] = HideCodriver ? "1" : "0";
@@ -122,6 +125,11 @@ internal sealed class LauncherSettings
     }
     public bool LargeAddressAware { get; set; } = true;
     public bool BackgroundPlay { get; set; } = true; // keeps racing behind other windows (background_play.cpp)
+    // Photo Mode (photo_mode.cpp): a free camera in a paused race; photos in Pictures\DiRT 1 VR, VR ones
+    // both eyes side by side (cross-eyed: the right eye on the left), as JPEG (100 %) or PNG.
+    public bool PhotoMode { get; set; } = true;
+    public bool PhotoJpeg { get; set; } = true;
+    public bool PhotoCross { get; set; }
     public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
     public bool DetailAllAround { get; set; } = true; // VR: trackside objects chosen for where the head looks, not the game's forward view
     // Direct start: the mod sets this Rally World single race up in DiRT and starts it (discipline|country|track|class|car).
@@ -223,6 +231,9 @@ internal sealed class LauncherSettings
         LargeAddressAware = from.LargeAddressAware;
         SkipIntro = from.SkipIntro;
         BackgroundPlay = from.BackgroundPlay;
+        PhotoMode = from.PhotoMode;
+        PhotoJpeg = from.PhotoJpeg;
+        PhotoCross = from.PhotoCross;
         DetailAllAround = from.DetailAllAround;
     }
 

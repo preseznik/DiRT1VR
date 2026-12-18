@@ -1,6 +1,7 @@
 #include "common.h"
 #include "input_filter.h"
 #include "rumble_effects.h"
+#include "race_clock.h"
 #include <MinHook.h>
 #include <xinput.h>
 #include <algorithm>
@@ -48,7 +49,6 @@ WORD Scale(WORD level) {
 
 // ---- The player's car, read on the game's thread by the telemetry task hook
 
-constexpr build::Site kTelemetryTask[build::Count] = {{0x416380, "55 8b ec 83 e4 f0 81 ec b4 00 00 00 8b 45 08 f2"}};
 constexpr build::Site kHumanPlayer[build::Count] = {{0x83DF60, "e9 8b ff ff ff"}};
 // The shift light's read of the engine speed and its top, the dial's of the gear, and the telemetry
 // packet's of the controls.
@@ -56,9 +56,7 @@ constexpr build::Site kRevCounter[build::Count] = {{0x686380, "8b 01 f3 0f 10 80
 constexpr build::Site kGear[build::Count] = {{0x6A5B71, "8b 81 30 5f 00 00"}};
 constexpr build::Site kPacketControls[build::Count] = {{0x7FBFC2, "f3 0f 10 86 48 56 00 00"}};
 
-using TaskFn = void(__fastcall*)(void*, void*, const double*);
 using PlayerFn = BYTE*(__fastcall*)(void*, void*, int);
-TaskFn realTask{};
 PlayerFn humanPlayer{};
 
 std::atomic<float> fxHeavy{0}, fxLight{0};
@@ -112,8 +110,8 @@ int ReadCar(void* task, rumble::Car& car) {
     return std::isfinite(car.rpm) && std::isfinite(car.speed) && std::isfinite(car.throttle) && std::isfinite(car.brake) ? 0 : 6;
 }
 
-void __fastcall HookTask(void* task, void* edx, const double* step) {
-    realTask(task, edx, step);
+// The telemetry task's frame (race_clock.cpp), on the game's thread.
+void OnTask(void* task, const double* step) {
     rumble::Car car{};
     const int read = ReadCar(task, car);
     static int lastRead = -1;
@@ -249,21 +247,18 @@ void Install() noexcept {
     Log("rumble: controller rumble at %.0f%%, engine %u%%, braking %u%% (XInputSetState hook %s)", strength * 100, engine, braking,
         MH_StatusToString(status));
     if(status != MH_OK || (!engine && !braking)) return;
-    const build::Site* task = ForBuild(kTelemetryTask);
     const build::Site* player = ForBuild(kHumanPlayer);
     const build::Site* revs = ForBuild(kRevCounter);
     const build::Site* gear = ForBuild(kGear);
     const build::Site* controls = ForBuild(kPacketControls);
-    if(!task || !player || !revs || !controls || !build::Matches(*task) || !build::Matches(*player) || !build::Matches(*revs) || !gear || !build::Matches(*gear) || !build::Matches(*controls)) {
+    if(!player || !revs || !controls || !build::Matches(*player) || !build::Matches(*revs) || !gear || !build::Matches(*gear) || !build::Matches(*controls)) {
         Log("rumble: engine and braking rumble are not available for this DiRT.exe (the game's own rumble only)");
         engineShare = brakeShare = 0;
         return;
     }
     humanPlayer = reinterpret_cast<PlayerFn>(player->at);
-    status = MH_CreateHook(reinterpret_cast<void*>(task->at), reinterpret_cast<void*>(&HookTask), reinterpret_cast<void**>(&realTask));
-    if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(task->at));
-    if(status != MH_OK) {
-        Log("rumble: the telemetry task hook failed (%s): the game's own rumble only", MH_StatusToString(status));
+    if(!race_clock::Install()) {
+        Log("rumble: the telemetry task hook failed: the game's own rumble only");
         engineShare = brakeShare = 0;
         return;
     }
@@ -271,6 +266,7 @@ void Install() noexcept {
         watching = false;
         Log("rumble: the controllers' input cannot be watched: every controller counts as in use");
     }
+    race_clock::SetObserver(&OnTask);
     input::SetPadObserver(&ObserveInput);
     if(HANDLE thread = CreateThread(nullptr, 0, &Watchdog, nullptr, 0, nullptr)) CloseHandle(thread);
 }

@@ -1,6 +1,7 @@
 #include "stereo.h"
 #include "desktop_mirror.h"
 #include "vr_screen.h"
+#include "photo_mode.h"
 #include <MinHook.h>
 #include <cctype>
 #include <algorithm>
@@ -210,13 +211,18 @@ void ApplyEyeProjection(BYTE* node) {
 
 bool inShadows = false;   // the shadow fit is running with shadowCamera in the main camera
 
+bool flatPhoto = false;     // a frame drawn flat from Photo Mode's camera (no HUD, no menus)
+float flatPhotoWorld[16]{}; // its camera's world
+
 uint32_t __fastcall HookUpdateView(void* self, void*) {
     if(eye >= 0 && !inShadows && self == camera) memcpy(camera + kWorld, eyeWorld, sizeof eyeWorld); // in case the game rewrote it
+    else if(flatPhoto && self == camera) memcpy(camera + kWorld, flatPhotoWorld, sizeof flatPhotoWorld);
     return realUpdateView(self, nullptr);
 }
 
 uint32_t __fastcall HookUpdateProjection(void* self, void*) {
     const uint32_t result = realUpdateProjection(self, nullptr);
+    if(flatPhoto && self == camera) HookUpdateView(camera, nullptr);
     if(eye >= 0 && !inShadows && self == camera) {
         ApplyEyeProjection(camera);
         HookUpdateView(camera, nullptr); // view x projection with the eye's projection
@@ -1010,6 +1016,11 @@ volatile bool cullValid = false; // set after the eye passes, read by the next f
 ULONGLONG cullTick = 0;          // when cullValid was last set
 float cullPose[16]{};          // the head (between the eyes) in the game camera's frame, last stereo frame
 float cullFov = 0, cullAspect = 0;
+// Photo Mode (photo_mode.cpp): the free camera of the last frame drawn, which the scene's culling
+// takes in place of the game's camera (in 3D turned with the head as above; drawn flat, as it is).
+bool cullPhoto = false, cullPhotoFlat = false;
+float cullPhotoWorld[16]{}, cullPhotoFov = 0;
+ULONGLONG cullPhotoTick = 0;
 unsigned cullCalls = 0;
 
 // After the eye passes: what the next frame's culling should cover.
@@ -1037,16 +1048,21 @@ template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context,
         cam = *reinterpret_cast<BYTE**>(context + 0x24);
     } __except(EXCEPTION_EXECUTE_HANDLER) {
     }
-    // Only the race's main camera, outside the eye passes, while the race is in 3D.
-    if(!cam || cam != cullCamera || eye >= 0 || !cullValid || !GetConfig().cullHead || shownView != View::InCar && !GetConfig().stereoOutside)
+    const bool photo = cullPhoto && cam && cam == cullCamera && eye < 0 && GetTickCount64() - cullPhotoTick <= 500 && (cullPhotoFlat || cullValid);
+    // Only the race's main camera, outside the eye passes, while the race is in 3D (or Photo Mode's).
+    if(!photo && (!cam || cam != cullCamera || eye >= 0 || !cullValid || !GetConfig().cullHead || shownView != View::InCar && !GetConfig().stereoOutside))
         return realCull[N](scene, nullptr, context, out);
     BYTE saved[kSavedEnd - kSavedBegin];
     memcpy(saved, cam + kSavedBegin, sizeof saved);
     float world[16];
-    MultiplyRows(cullPose, reinterpret_cast<const float*>(cam + kWorld), world);
+    if(photo && cullPhotoFlat) memcpy(world, cullPhotoWorld, sizeof world);
+    else MultiplyRows(cullPose, photo ? cullPhotoWorld : reinterpret_cast<const float*>(cam + kWorld), world);
     memcpy(cam + kWorld, world, sizeof world);
-    *reinterpret_cast<float*>(cam + kFov) = cullFov;
-    *reinterpret_cast<float*>(cam + kAspect) = cullAspect;
+    if(photo && cullPhotoFlat) *reinterpret_cast<float*>(cam + kFov) = cullPhotoFov;
+    else {
+        *reinterpret_cast<float*>(cam + kFov) = cullFov;
+        *reinterpret_cast<float*>(cam + kAspect) = cullAspect;
+    }
     realUpdateProjection(cam, nullptr);
     realUpdateView(cam, nullptr);
     memcpy(headViewProjection, cam + 0x190, sizeof headViewProjection);
@@ -1062,6 +1078,7 @@ template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context,
 // In the eye passes the race HUD is not drawn into the eyes: it is drawn once, after them, into its
 // own image (DrawHud).
 uint32_t __fastcall HookRenderPlugin(void* manager, void*, void* plugin) {
+    if(flatPhoto && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kOsdRenderReturn) return 0;
     if(eye >= 0 && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kOsdRenderReturn) {
         hudManager = manager;
         hudPlugin = plugin;
@@ -1071,6 +1088,7 @@ uint32_t __fastcall HookRenderPlugin(void* manager, void*, void* plugin) {
 }
 
 uint32_t __fastcall HookFeRender(void* renderer, void*) {
+    if(flatPhoto && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kFeRenderReturn) return 0;
     if(eye >= 0 && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kFeRenderReturn) {
         feRenderer = renderer;
         return 0;
@@ -1174,16 +1192,56 @@ bool CopyToEye(IDirect3DDevice9* device, const vr::Eye& e) {
 Microsoft::WRL::ComPtr<IDirect3DStateBlock9> mirrorState;
 bool mirrorPending = false; // the eyes of this frame wait to be mirrored
 
+// Photo Mode drawn flat (on the monitor, or VR's flat screen): the free camera in the game camera's
+// place for this frame, without the race HUD and the menus.
+uint32_t FlatPhotoDraw(void* view, BYTE* node, const float (&world)[16], float fov, uint32_t a, uint32_t b, uint32_t c) {
+    camera = node;
+    drawThread = GetCurrentThreadId();
+    BYTE saved[kSavedEnd - kSavedBegin];
+    memcpy(saved, camera + kSavedBegin, sizeof saved);
+    memcpy(flatPhotoWorld, world, sizeof flatPhotoWorld);
+    memcpy(camera + kWorld, world, sizeof flatPhotoWorld);
+    *reinterpret_cast<float*>(camera + kFov) = fov;
+    flatPhoto = true;
+    realUpdateProjection(camera, nullptr);
+    HookUpdateView(camera, nullptr);
+    const uint32_t result = realDraw(view, nullptr, a, b, c);
+    flatPhoto = false;
+    memcpy(camera + kSavedBegin, saved, sizeof saved);
+    camera = nullptr;
+    memcpy(cullPhotoWorld, world, sizeof cullPhotoWorld);
+    cullPhotoFov = fov;
+    cullCamera = node;
+    cullPhoto = cullPhotoFlat = true;
+    cullPhotoTick = GetTickCount64();
+    static unsigned frames = 0;
+    if(++frames == 1) Log("stereo: Photo Mode drawn flat (no race HUD or menus)");
+    return result;
+}
+
 uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t c) {
     IDirect3DDevice9* device = ObservedDevice();
     if(eye >= 0 || !device || *static_cast<const uintptr_t*>(view) != kMainViewVtable) return realDraw(view, nullptr, a, b, c);
     BYTE* node = MainCamera(view);
+    // Photo Mode: its keys are read each frame of the race; while it is on, its free camera.
+    float photoWorld[16];
+    float photoFov = 0;
+    bool photoOn = false;
+    if(node) {
+        memcpy(photoWorld, node + kWorld, sizeof photoWorld);
+        photoFov = *reinterpret_cast<const float*>(node + kFov);
+        const bool headKnown = GetConfig().vr && GetTickCount64() - lastStereoTick <= 200;
+        photoOn = photo::Frame(photoWorld, photoFov, headKnown ? eyes[0].eyePose : nullptr);
+    }
+    if(!photoOn) cullPhoto = false;
+    if(!GetConfig().vr) return photoOn ? FlatPhotoDraw(view, node, photoWorld, photoFov, a, b, c) : realDraw(view, nullptr, a, b, c);
     UpdateCarId();
-    if(!node || !StereoView(node)) {
+    if(!node || (!photoOn && !StereoView(node))) {
         cullValid = false; // no 3D in this view: the scene's culling is the game's again
         return realDraw(view, nullptr, a, b, c);
     }
     if(!vr::GetStereoEyes(device, eyes)) {
+        if(photoOn) return FlatPhotoDraw(view, node, photoWorld, *reinterpret_cast<const float*>(node + kFov), a, b, c);
         // No eyes for this frame (the runtime dropped it, as in a hitch): the next frame is most
         // likely in 3D again, so the head's culling stays for half a second. Dropping it at once
         // let the game's forward view cull the next frame, and the cars beside you blinked out.
@@ -1198,7 +1256,14 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
     memcpy(saved, camera + kSavedBegin, sizeof saved);
     float headWorld[16];
     memcpy(headWorld, camera + kWorld, sizeof headWorld);
-    if(GetConfig().steadyCockpit && shownView == View::InCar) SteadyCockpit(headWorld);
+    if(photoOn) { // the free camera: the shadows are fitted to it too
+        memcpy(headWorld, photoWorld, sizeof headWorld);
+        memcpy(camera + kWorld, photoWorld, sizeof headWorld);
+        memcpy(cullPhotoWorld, photoWorld, sizeof cullPhotoWorld);
+        cullPhoto = true;
+        cullPhotoFlat = false;
+        cullPhotoTick = GetTickCount64();
+    } else if(GetConfig().steadyCockpit && shownView == View::InCar) SteadyCockpit(headWorld);
     if(GetConfig().shadows) BuildShadowCamera();
     memcpy(camera + kSavedBegin, saved, sizeof saved);
     uint32_t result = 0;
@@ -1300,7 +1365,26 @@ void PlayerCar(char (&id)[16]) noexcept {
 
 void Install() noexcept {
     const Config& config = GetConfig();
-    if(!config.vr || !GetHost().supported) return;
+    if(!GetHost().supported) return;
+    if(!config.vr) {
+        // On the monitor only Photo Mode needs the race's drawing: its camera, no HUD or menus,
+        // and the scene's culling for its camera.
+        if(!photo::Requested()) return;
+        if(!HookSite(ForBuild(kUpdateView), "Camera::UpdateViewMatrices", reinterpret_cast<void*>(&HookUpdateView), &realUpdateView) ||
+           !HookSite(ForBuild(kUpdateProjection), "Camera::UpdateProjection", reinterpret_cast<void*>(&HookUpdateProjection), &realUpdateProjection) ||
+           !HookSite(ForBuild(kRenderPlugin), "PluginManager::Render", reinterpret_cast<void*>(&HookRenderPlugin), &realRenderPlugin) ||
+           !HookSite(ForBuild(kFeRender), "FERenderer::Render", reinterpret_cast<void*>(&HookFeRender), &realFeRender) ||
+           !HookSite(ForBuild(kDraw), "View::Draw", reinterpret_cast<void*>(&HookDraw), &realDraw)) {
+            Log("stereo: Photo Mode's camera hooks could not be placed: no Photo Mode");
+            realDraw = nullptr;
+            return;
+        }
+        if(!HookSite(ForBuild(kCullFrustum[0]), "Scene cull frustum 1", reinterpret_cast<void*>(&HookCull<0>), &realCull[0]) ||
+           !HookSite(ForBuild(kCullFrustum[1]), "Scene cull frustum 2", reinterpret_cast<void*>(&HookCull<1>), &realCull[1]) ||
+           !HookSite(ForBuild(kCullFrustum[2]), "Scene cull frustum 3", reinterpret_cast<void*>(&HookCull<2>), &realCull[2]))
+            Log("stereo: Photo Mode: the scene's objects stay chosen for the game's camera");
+        return;
+    }
     if(!config.stereo) {
         Log("stereo: off (DIRT1VR_STEREO=0); VR uses the virtual screen");
         unavailable = "DIRT1VR_STEREO=0";

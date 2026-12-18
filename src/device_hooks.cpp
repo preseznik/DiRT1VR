@@ -5,6 +5,7 @@
 #include "scene_probe.h"
 #include "window_present.h"
 #include "perf_display.h"
+#include "photo_mode.h"
 #include <intrin.h>
 #include <MinHook.h>
 #include <initguid.h> // defines IID_IDirect3DDevice9On12 in this file
@@ -77,6 +78,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
     LogPresentParameters("Reset request", p);
     vr::OnReset();
     stereo::OnReset();
+    photo::OnReset();
     window_present::OnReset();
     const HRESULT hr = realReset(device, p);
     InterlockedIncrement(&GetCounters().resets);
@@ -164,9 +166,25 @@ DWORD WINAPI StallWatch(void*) {
 // Test builds: the back buffer as a BMP in the log folder at the frame DIRT1VR_TEST_FLAT_SHOT
 // names (flat screen checks; a window capture of D3D9 comes out black).
 void TestFlatShot(IDirect3DDevice9* device) {
-    static const unsigned at = [] { wchar_t v[16]{}; return GetEnvironmentVariableW(L"DIRT1VR_TEST_FLAT_SHOT", v, 16) ? unsigned(_wtoi(v)) : 0u; }();
-    static unsigned frame = 0;
-    if(!at || ++frame != at || !GetConfig().logDir[0]) return;
+    // A frame number, or "s<seconds>,<seconds>..." after the first Present (each once).
+    static wchar_t spec[64]{};
+    static const bool any = GetEnvironmentVariableW(L"DIRT1VR_TEST_FLAT_SHOT", spec, 64) > 0;
+    static const unsigned frameAt = spec[0] == L's' ? 0u : unsigned(_wtoi(spec));
+    static const ULONGLONG started = GetTickCount64();
+    static unsigned frame = 0, done = 0;
+    if(!any || !GetConfig().logDir[0]) return;
+    unsigned at = 0;
+    if(spec[0] == L's') {
+        unsigned index = 0;
+        for(const wchar_t* p = spec + 1; *p; ++index) {
+            const unsigned seconds = unsigned(_wtoi(p));
+            if(!(done & (1u << index)) && GetTickCount64() - started >= seconds * 1000ull) { done |= 1u << index; at = seconds; break; }
+            while(*p && *p != L',') ++p;
+            if(*p) ++p;
+        }
+        if(!at) return;
+    } else if(++frame != frameAt) return;
+    else at = frameAt;
     IDirect3DSurface9 *back{}, *plain{}, *copy{};
     D3DSURFACE_DESC desc{};
     if(FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || FAILED(back->GetDesc(&desc))) { if(back) back->Release(); return; }
@@ -203,10 +221,13 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, c
 #ifdef DIRT1VR_TEST_HOOKS
     crash_watch::TestTick();
     fe_watch::Tick();
-    TestFlatShot(device);
 #endif
     probe::OnPresent(device);
     stereo::BeforePresent(device);
+    photo::BeforePresent(device);
+#ifdef DIRT1VR_TEST_HOOKS
+    TestFlatShot(device);
+#endif
     vr::OnPresent(device);
     presentPhase = 2;
     perf::OnFrameEnd(device);

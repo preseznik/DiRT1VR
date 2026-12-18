@@ -110,6 +110,7 @@ internal sealed class MainViewModel : ObservableObject
         ToggleVr = new RelayCommand(() => Status = GameSession.Request("vr-toggle") ? "The race switches between 3D and the flat screen." : "No VR session is running.", () => busy && GameSession.RunningVr is not null);
         ClearRecenterButton = new RelayCommand(() => { s.RecenterDevice = null; s.RecenterButton = 0; RaiseKeys(); }, () => LauncherState.RecenterDevice(s) is not null);
         OpenLogs = new RelayCommand(() => { if (LauncherState.OpenLogs() is { } problem) Status = problem; });
+        OpenPhotos = new RelayCommand(() => { if (LauncherState.OpenPhotos() is { } problem) Status = problem; });
         Help = new RelayCommand(() => view.ShowAbout(0));
         SaveProfile = new RelayCommand(() => Profile(SaveProfileNow), () => SettingsProfiles.ValidName(ProfileName.Trim()));
         LoadProfile = new RelayCommand(() => Profile(LoadProfileNow), () => ProfileExists);
@@ -237,6 +238,11 @@ internal sealed class MainViewModel : ObservableObject
     public bool SteadyCockpit { get => s.SteadyCockpit; set => Set(s.SteadyCockpit, value, v => s.SteadyCockpit = v); }
     public bool StereoOutside { get => s.StereoOutside; set => Set(s.StereoOutside, value, v => s.StereoOutside = v); }
     public bool BackgroundPlay { get => s.BackgroundPlay; set => Set(s.BackgroundPlay, value, v => s.BackgroundPlay = v); }
+    public bool PhotoMode { get => s.PhotoMode; set => Set(s.PhotoMode, value, v => s.PhotoMode = v); }
+    public bool PhotoJpeg { get => s.PhotoJpeg; set => Set(s.PhotoJpeg, value, v => s.PhotoJpeg = v); }
+    public bool PhotoCross { get => s.PhotoCross; set => Set(s.PhotoCross, value, v => s.PhotoCross = v); }
+    public string PhotoHelp => LauncherState.PhotoHelp;
+    public ICommand OpenPhotos { get; }
     public bool SkipIntro { get => s.SkipIntro; set => Set(s.SkipIntro, value, v => s.SkipIntro = v); }
     public bool DetailAllAround { get => s.DetailAllAround; set => Set(s.DetailAllAround, value, v => s.DetailAllAround = v); }
     public bool LargeAddressAware { get => s.LargeAddressAware; set => Set(s.LargeAddressAware, value, v => s.LargeAddressAware = v); }

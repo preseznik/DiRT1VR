@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.15
+
+**Photo Mode.** Pause a race and press P (or click the controller's right stick): the race stays
+frozen, the pause menu and HUD go away, and a free camera starts where the game's camera was, in VR
+(3D, look around with the headset) and on the monitor.
+
+- Move with W A S D and E / Q or the left stick and triggers, look with the mouse or right stick,
+  Shift / Ctrl or the bumpers for faster or slower; on the monitor also field of view, zoom and tilt.
+- P or A saves a photo in `Pictures\DiRT 1 VR`: in VR both eyes side by side (or cross-eyed), on the
+  monitor the picture without the panel. Esc, B or Start goes back to the pause menu; coming back in
+  the same pause resumes the last camera.
+- Launcher: a **Photos** section under Drive (Photo Mode on or off, JPEG or PNG, cross-eyed, Open
+  photos folder).
+- 3D screenshots (Ctrl+F12) are now JPEG at 100 % quality by default (the Photos section switches
+  back to PNG), and no longer fail at high eye resolutions for lack of memory.
+
 ## 0.2.14
 
 The first public release of DiRT 1 VR: stereo VR with head tracking for Colin McRae: DiRT (2007),

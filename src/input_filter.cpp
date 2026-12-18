@@ -1,5 +1,8 @@
 #include "input_filter.h"
 #include "settings_panel.h"
+#include "photo_mode.h"
+#include <cstring>
+#include <vector>
 #include <MinHook.h>
 #include <cstdlib>
 #include <iterator>
@@ -36,15 +39,50 @@ bool IsKeyboard(IDirectInputDevice8A* device) {
     return keyboard;
 }
 
+// Photo Mode: the game's other DirectInput devices (mouse, wheel) hold still, each at what it
+// read when Photo Mode began.
+struct Frozen {
+    IDirectInputDevice8A* device;
+    std::vector<BYTE> state;
+};
+Frozen frozen[8]{};
+bool wasFrozen = false;
+
+HRESULT FreezeState(IDirectInputDevice8A* device, DWORD size, void* data, HRESULT hr) {
+    std::lock_guard guard(lock);
+    if(!photo::FreezesDevices()) {
+        if(wasFrozen) for(Frozen& f : frozen) f = {};
+        wasFrozen = false;
+        return hr;
+    }
+    wasFrozen = true;
+    for(Frozen& f : frozen) {
+        if(f.device == device && f.state.size() == size) {
+            memcpy(data, f.state.data(), size);
+            return DI_OK;
+        }
+    }
+    for(Frozen& f : frozen) {
+        if(!f.device) {
+            f.device = device;
+            f.state.assign(static_cast<BYTE*>(data), static_cast<BYTE*>(data) + size);
+            if(FAILED(hr)) std::fill(f.state.begin(), f.state.end(), BYTE(0));
+            return hr;
+        }
+    }
+    return hr;
+}
+
 HRESULT STDMETHODCALLTYPE HookDeviceState(IDirectInputDevice8A* device, DWORD size, void* data) {
     HRESULT hr = realDeviceState(device, size, data);
-    if(size != 256 || !data || !IsKeyboard(device)) return hr;
+    if(photo::OwnRead() || !data) return hr;
+    if(size != 256 || !IsKeyboard(device)) return IsKeyboard(device) ? hr : FreezeState(device, size, data, hr);
     if(testState) hr = testState(device, data, hr);
     if(menuState) hr = menuState(device, data, hr);
     if(SUCCEEDED(hr)) {
         BYTE* keys = static_cast<BYTE*>(data);
         for(unsigned dik = 0; dik < 256; ++dik)
-            if(keys[dik] && panel::BlocksDik(dik)) keys[dik] = 0;
+            if(keys[dik] && (panel::BlocksDik(dik) || photo::BlocksDik(dik))) keys[dik] = 0;
     }
     return hr;
 }
@@ -52,13 +90,17 @@ HRESULT STDMETHODCALLTYPE HookDeviceState(IDirectInputDevice8A* device, DWORD si
 HRESULT STDMETHODCALLTYPE HookDeviceData(IDirectInputDevice8A* device, DWORD size, DIDEVICEOBJECTDATA* data, DWORD* count, DWORD flags) {
     const DWORD capacity = count ? *count : 0;
     HRESULT hr = realDeviceData(device, size, data, count, flags);
-    if(!data || !count || size != sizeof(DIDEVICEOBJECTDATA) || (flags & DIGDD_PEEK) || !IsKeyboard(device)) return hr;
+    if(photo::OwnRead() || !data || !count || size != sizeof(DIDEVICEOBJECTDATA) || (flags & DIGDD_PEEK)) return hr;
+    if(!IsKeyboard(device)) {
+        if(SUCCEEDED(hr) && photo::FreezesDevices()) *count = 0; // its events wait (Photo Mode)
+        return hr;
+    }
     if(testData) hr = testData(device, data, count, capacity, hr);
     if(menuData) hr = menuData(device, data, count, capacity, hr);
     if(SUCCEEDED(hr)) {
         DWORD kept = 0;
         for(DWORD i = 0; i < *count; ++i)
-            if(!panel::BlocksDik(data[i].dwOfs)) data[kept++] = data[i];
+            if(!panel::BlocksDik(data[i].dwOfs) && !photo::BlocksDik(data[i].dwOfs)) data[kept++] = data[i];
         *count = kept;
     }
     return hr;
@@ -79,6 +121,10 @@ DWORD WINAPI HookGetState(DWORD user, XINPUT_STATE* state) {
     const DWORD result = RawState(user, state);
     if(result != ERROR_SUCCESS || !state) return result;
     if(observer) observer(user, state->Gamepad);
+    if(photo::BlocksPad()) { // Photo Mode: a controller at rest
+        state->Gamepad = {};
+        return result;
+    }
     const WORD blocked = panel::BlockedPadButtons(state->Gamepad.wButtons);
     if(blocked) {
         state->Gamepad.wButtons &= WORD(~blocked);
@@ -124,6 +170,10 @@ bool ReadPads(XINPUT_GAMEPAD& pad) noexcept {
         pad.wButtons |= g.wButtons;
         if(std::abs(int(g.sThumbLX)) > std::abs(int(pad.sThumbLX))) pad.sThumbLX = g.sThumbLX;
         if(std::abs(int(g.sThumbLY)) > std::abs(int(pad.sThumbLY))) pad.sThumbLY = g.sThumbLY;
+        if(std::abs(int(g.sThumbRX)) > std::abs(int(pad.sThumbRX))) pad.sThumbRX = g.sThumbRX;
+        if(std::abs(int(g.sThumbRY)) > std::abs(int(pad.sThumbRY))) pad.sThumbRY = g.sThumbRY;
+        pad.bLeftTrigger = (std::max)(pad.bLeftTrigger, g.bLeftTrigger);
+        pad.bRightTrigger = (std::max)(pad.bRightTrigger, g.bRightTrigger);
     }
     return any;
 }

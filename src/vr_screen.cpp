@@ -3,6 +3,7 @@
 #include "stereo.h"
 #include "perf_display.h"
 #include "device_buttons.h"
+#include "photo_mode.h"
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
 #include <d3d11_4.h>
@@ -122,6 +123,9 @@ struct State {
     CpuQuad panel{panel::kWidth, panel::kHeight, "settings panel"};
     CpuQuad perf{perf::kWidth, perf::kHeight, "frame rate display"};
     XrPosef panelPose{{0, 0, 0, 1}, {0, 0, 0}};
+    CpuQuad photoPanel{photo::kWidth, photo::kHeight, "photo panel"};
+    XrPosef photoPose{{0, 0, 0, 1}, {0, 0, 0}};
+    bool photoWas{};
     bool perfShown{}, perfKeyHeld{};
     bool shotKeyHeld{}, shotRequested{};
     bool flatOnly{}, vrKeyHeld{}; // the VR key switched the race to the flat screen
@@ -918,6 +922,24 @@ template <class Paint> bool QuadLayer(CpuQuad& q, unsigned version, Paint paint,
     return true;
 }
 
+// Photo Mode's panel (photo_mode.cpp): placed ahead of the head and to the right when Photo Mode
+// begins, fixed there (the free camera moves the world, not the room).
+bool PhotoLayer(XrCompositionLayerQuad& quad) {
+    const bool on = photo::Active();
+    if(on && !s.photoWas) {
+        const XrPosef from = s.headValid ? s.head : s.screenAnchor;
+        const float yaw = Yaw(from.orientation) - 0.45f;
+        s.photoPose.orientation = {0, std::sin(yaw / 2), 0, std::cos(yaw / 2)};
+        s.photoPose.position = {from.position.x - std::sin(yaw) * 0.9f, from.position.y - 0.05f, from.position.z - std::cos(yaw) * 0.9f};
+    }
+    s.photoWas = on;
+    if(!photo::PanelShown() || !QuadLayer(s.photoPanel, photo::Version(), [](BYTE* pixels) { return photo::Paint(pixels); }, quad)) return false;
+    quad.space = s.space;
+    quad.pose = s.photoPose;
+    quad.size = {0.40f, 0.40f * photo::kHeight / photo::kWidth};
+    return true;
+}
+
 // The settings panel as a quad layer, while it is open.
 bool PanelLayer(XrCompositionLayerQuad& quad) {
     if(!panel::IsOpen() || !QuadLayer(s.panel, panel::Version(), [](BYTE* pixels) { return panel::Paint(pixels); }, quad)) return false;
@@ -1073,9 +1095,10 @@ void EndFrame(IDirect3DDevice9* device) {
     XrCompositionLayerQuad hudQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrCompositionLayerQuad panelQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrCompositionLayerQuad perfQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
-    const XrCompositionLayerBaseHeader* layers[4]{};
+    XrCompositionLayerQuad photoQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
+    const XrCompositionLayerBaseHeader* layers[5]{};
     uint32_t layerCount = 0;
-    const bool hud = stereo && s.hudFrame && s.hud.texture;
+    const bool hud = stereo && s.hudFrame && s.hud.texture && !photo::Active(); // Photo Mode: no HUD or menus
     s.hudFrame = false;
     if(s.shouldRender && stereo) {
         Plane* planes[] = {&s.eyes[0], &s.eyes[1], &s.hud};
@@ -1117,7 +1140,7 @@ void EndFrame(IDirect3DDevice9* device) {
                 layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hudQuad);
             }
             if(!s.stereoFrames++) Log("VR: first stereo frame submitted%s", hud ? " with the HUD layer" : "");
-            if(s.shotRequested || (GetConfig().shotAfter && s.stereoFrames == GetConfig().shotAfter)) {
+            if(photo::TakeVrShot() || s.shotRequested || (GetConfig().shotAfter && s.stereoFrames == GetConfig().shotAfter)) {
                 s.shotRequested = false;
                 screenshot::Take(s.d3d11.Get(), s.context.Get(), s.eyes[0].shared11.Get(), s.eyes[1].shared11.Get());
             }
@@ -1149,6 +1172,7 @@ void EndFrame(IDirect3DDevice9* device) {
             if(!s.copied++) Log("VR: first screen frame submitted");
         }
     }
+    if(layerCount && PhotoLayer(photoQuad)) layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&photoQuad);
     if(layerCount && PanelLayer(panelQuad)) layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&panelQuad);
     if(layerCount && PerfLayer(perfQuad)) layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&perfQuad);
     if(s.lastWait.QuadPart) { // the game's and the mod's work this frame, up to its submission

@@ -68,11 +68,37 @@ with Ctrl, Alt or Shift if you want) and adds a controller or wheel button for r
 | F9 | The race in 3D or on the flat screen (also a controller or wheel button, and the launcher's 3D / flat button) |
 | Stop VR (launcher) | Lets the headset go while DiRT goes on on the monitor |
 | Ctrl+F | Frame rate display in the headset |
-| Ctrl+F12 | 3D screenshot in the cockpit: both eyes side by side, `Pictures\DiRT 1 VR\DiRT1VR-<time>.png` |
+| Ctrl+F12 | 3D screenshot in the cockpit: both eyes side by side, `Pictures\DiRT 1 VR\DiRT1VR-<time>-SBS.jpg` (or `.png`) |
+| P (in a paused race) | Photo Mode; also the controller's right-stick click. See below |
 | Ctrl + numpad 8/2, 4/6, 9/3 | Seat forward/back, left/right, up/down (in a race); Ctrl + numpad 5 puts it back |
 
 The game's own controls (steering, pedals, camera, menus) are unchanged; the keys the VR panel
 uses are kept from the game only while the panel is open.
+
+### Photo Mode
+
+Pause a race (Esc or Start), then press **P** or click the controller's **right stick**. The race
+stays frozen, the pause menu and HUD go away, and a free camera starts where the game's camera was.
+It works in VR (in 3D: you look around with the headset, and the camera moves where you look) and
+on the monitor. The panel lists every control; **H** or **View** hides it.
+
+| Keyboard and mouse | Controller | What it does |
+| --- | --- | --- |
+| W A S D, E / Q | Left stick, triggers (up / down) | Move the camera |
+| Mouse | Right stick | Look around (on the monitor; in VR it turns the view) |
+| Shift / Ctrl | Bumpers | Faster / slower while held (Speed row sets the base) |
+| Arrows | D-pad | Panel rows: field of view and tilt (monitor), move speed |
+| Page Up / Down, Z / C | D-pad with the panel hidden | Zoom and tilt (monitor) |
+| Middle button | Right-stick click | Clear zoom and tilt |
+| R | Y | Back to the starting view |
+| P | A | Save a photo |
+| H | View | Hide or show the panel |
+| Esc | B or Start | Back to the pause menu |
+
+Photos go to `Pictures\DiRT 1 VR`: on the monitor the picture without the panel, in VR both eyes
+side by side (`-SBS`, or `-CROSS` with the right eye on the left for cross-eyed viewing), as JPEG
+at 100 % quality or PNG (**Drive → Photos**). Coming back into Photo Mode in the same pause resumes
+the last camera.
 
 ## Settings
 
@@ -80,7 +106,7 @@ The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has
 **Restore defaults** puts the VR settings back. **Simple view** (next to Launch) shows only the
 game folder, VR runtime, VR resolution and HUD distance.
 
-The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Game profiles, Direct start), **VR** (VR runtime,
+The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Game profiles, Direct start, Photos), **VR** (VR runtime,
 VR view), **HUD & screens** (Race HUD, Menu screen, Seat positions), **Controls** (Controls,
 Telemetry) and **Setup** (Profiles, Logs, Updates, Launcher). Launch VR and Launch are always at the bottom.
 **Setup → Launcher → Look** chooses the window from the next start: Modern (WPF, the default) or
@@ -90,6 +116,7 @@ for one start.
 | Section | Settings |
 | --- | --- |
 | Game | Game folder (every install found is in its list), Large Address Aware in VR |
+| Photos | Photo Mode on or off, save as JPEG (or PNG), VR photos cross-eyed, Open photos folder |
 | VR runtime | Runtime for DiRT (Default, VDXR, SteamVR, Meta Quest Link, Other), OpenXR add-ons to turn off for DiRT |
 | VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, hide driver, hide co-driver, cockpit near clip (2-9 cm, or the game's 9.5), steady cockpit camera, trackside detail all around, keep the horizon level, frame rate display (fixed in place or following your view), what the game window shows in 3D |
 | Race HUD | Distance, width, height, follows your view (or fixed in the cockpit), which parts it shows (gauges, map, time/lap/position, progress bar, pace note arrows, damage, proximity arrows, race ID panel) |
@@ -175,6 +202,7 @@ launcher, `artifacts\package\DiRT1VR-<version>.zip` and the Inno Setup 7 install
 | Steady cockpit: the camera's pose in the car averaged over ~1 s, so the game's head/body motion does not move the eyes | `src/stereo.cpp` (SteadyCockpit; player car matrix at car +0x40) | DIRT3VR steady cockpit |
 | Shadows once a frame: the second eye pass skips drawing the cascades (Shadows::DrawCascade 0x41F0A0) and keeps the first eye's maps | `src/stereo.cpp` (HookCascade) | rFactor1VR shadows once |
 | 3D screenshots (Ctrl+F12) | `src/screenshot.cpp`, `src/vr_screen.cpp` (PollShotKey) | DIRT3VR screenshot |
+| Photo Mode: a free camera in a paused race (the pause menu stops the race's telemetry task, 0x416380), drawn per eye in VR or flat without HUD and menus; the race's devices frozen | `src/photo_mode.cpp`, `src/race_clock.cpp`, `src/stereo.cpp` (FlatPhotoDraw), `src/input_filter.cpp` | DiRT2VR photo_mode |
 | Frame rate display (Ctrl+F, launcher option) | `src/perf_display.cpp`, `src/vr_screen.cpp` (PerfLayer) | DiRT2VR performance_display |
 | Game window in VR: the back buffer through a flip-model DXGI swap chain (windowed D3D9On12 Present leaves it black); in 3D the left eye or both eyes drawn into it first | `src/window_present.cpp`, `src/stereo.cpp` (BeforePresent), `src/desktop_mirror.h` | rFactor1VR window_present, desktop_mirror |
 | Seats per car: the player car's id from its data path ("neon:/data/cars/<id>") in the car's resource list | `src/stereo.cpp` (UpdateCarId), `src/vr_screen.cpp` (seats.txt), `launcher/SeatPositions.cs` | DiRT2VR SeatPositions |

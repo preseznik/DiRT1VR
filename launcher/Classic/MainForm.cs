@@ -35,6 +35,10 @@ internal sealed class MainForm : Form
     private readonly ValueSlider hudHeight = new(-100, 100, 1, "cm");
     private readonly CheckBox skipIntro = new() { Text = "Skip the intro movie", AutoSize = true };
     private readonly CheckBox backgroundPlay = new() { Text = "Keep running behind other windows", AutoSize = true };
+    private readonly CheckBox photoMode = new() { Text = "Photo Mode (P or the right-stick click in a paused race)", AutoSize = true };
+    private readonly CheckBox photoJpeg = new() { Text = "Save as JPEG (100 % quality, about half the size of a PNG)", AutoSize = true };
+    private readonly CheckBox photoCross = new() { Text = "Save VR photos cross-eyed (right eye on the left)", AutoSize = true };
+    private readonly Button openPhotos = new() { Text = "Open photos folder", AutoSize = true };
     private readonly CheckBox detailAllAround = new() { Text = "Trackside detail all around (where you look, not only ahead)", AutoSize = true };
     private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
     private readonly CheckBox hideDriver = new() { Text = "Hide the driver in VR", AutoSize = true };
@@ -73,7 +77,7 @@ internal sealed class MainForm : Form
     // The pages (tabs) and the sections on each; the simple view is the last, without a tab.
     private static readonly (string Title, string[] Sections)[] Pages =
     [
-        ("Drive", ["Game", "Game profiles", "Direct start"]),
+        ("Drive", ["Game", "Game profiles", "Direct start", "Photos"]),
         ("VR", ["VR runtime", "VR view"]),
         ("HUD & screens", ["Race HUD", "Menu screen", "Seat positions"]),
         ("Controls", ["Controls", "Telemetry"]),
@@ -355,7 +359,7 @@ internal sealed class MainForm : Form
         };
         vrButtonClear.Click += (_, _) => { vrDevice = null; ShowButton(); };
         Row(controls, "Frame rate display", fpsKey, "Shows or hides the frame rate in the headset.");
-        Row(controls, "3D screenshot", shotKey, "In the cockpit: both eyes side by side as a PNG in Pictures\\DiRT 1 VR.");
+        Row(controls, "3D screenshot", shotKey, "In the cockpit: both eyes side by side in Pictures\\DiRT 1 VR (JPEG or PNG: see Photos).");
         recenterButtonSet.Click += async (_, _) => await CaptureButton();
         recenterButtonClear.Click += (_, _) => { recenterDevice = null; ShowButton(); };
         Span(controls, keyHelp);
@@ -367,6 +371,15 @@ internal sealed class MainForm : Form
         Span(logs, openLogs);
         Tip(openLogs, "Opens the newest session's log folder (launcher.log and proxy.log).");
         openLogs.Click += (_, _) => OpenLogs();
+
+        // Photos
+        var photoTable = Table();
+        Span(photoTable, new Label { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0), Text = LauncherState.PhotoHelp });
+        Span(photoTable, photoMode, "A free camera in a paused race, in VR and on the monitor. Off: P and the right-stick click do nothing extra.");
+        Span(photoTable, photoJpeg, "Photo Mode's photos and the 3D screenshots (Ctrl+F12). Off: PNG.");
+        Span(photoTable, photoCross, "For cross-eyed viewing; the file name ends in -CROSS. Off: left eye on the left (-SBS), for side-by-side viewers.");
+        Span(photoTable, openPhotos, "Pictures\\DiRT 1 VR, in Explorer.");
+        openPhotos.Click += (_, _) => { if (LauncherState.OpenPhotos() is { } problem) status.Text = problem; };
 
         // Telemetry
         var telemetryTable = Table();
@@ -481,7 +494,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Game profiles", gameProfiles), ("Direct start", directTable), ("Settings profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Photos", photoTable), ("Game profiles", gameProfiles), ("Direct start", directTable), ("Settings profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -855,6 +868,9 @@ internal sealed class MainForm : Form
         largeAddressAware.Checked = settings.LargeAddressAware;
         skipIntro.Checked = settings.SkipIntro;
         backgroundPlay.Checked = settings.BackgroundPlay;
+        photoMode.Checked = settings.PhotoMode;
+        photoJpeg.Checked = settings.PhotoJpeg;
+        photoCross.Checked = settings.PhotoCross;
         detailAllAround.Checked = settings.DetailAllAround;
         ShowDirectStart();
         ShowGameProfiles(null);
@@ -938,6 +954,9 @@ internal sealed class MainForm : Form
         settings.LargeAddressAware = largeAddressAware.Checked;
         settings.SkipIntro = skipIntro.Checked;
         settings.BackgroundPlay = backgroundPlay.Checked;
+        settings.PhotoMode = photoMode.Checked;
+        settings.PhotoJpeg = photoJpeg.Checked;
+        settings.PhotoCross = photoCross.Checked;
         settings.DetailAllAround = detailAllAround.Checked;
         CollectDirectStart();
         settings.SteadyCockpit = steadyCockpit.Checked;
