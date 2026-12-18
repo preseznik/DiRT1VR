@@ -215,6 +215,9 @@ internal static class GameSession
 
         try
         {
+            // An oversized NVIDIA shader cache closes the 32-bit game while it loads (ShaderCache.cs).
+            if (ShaderCache.Clear(ShaderCache.Folders()) is var cleared and > 0)
+                Note($"Removed {cleared} oversized NVIDIA shader cache file(s) of DiRT (512 MB or more); the driver builds it again.");
             var start = new ProcessStartInfo(GameInstall.ExePath(game)) { WorkingDirectory = game, UseShellExecute = false };
             start.Environment["DIRT1VR_ACTIVE"] = "1";
             start.Environment["DIRT1VR_LOG_DIR"] = logFolder;

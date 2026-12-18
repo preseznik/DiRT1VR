@@ -21,7 +21,8 @@ internal static class Program
             return 0;
         }
         using var mutex = new Mutex(false, MutexName);
-        if (args.Length > 0 && args[0] == "--launch") return Launch(args[1..]);
+        // Quick launch without the launcher window (as DiRT2VR's --no-ui): the saved settings, VR.
+        if (args.Length > 0 && args[0] is "--launch" or "--no-ui") return Launch(args[1..]);
         // DiRT1VR.exe --driving-preview <game> <driving.json> <folder>: writes the ActionMap files a
         // session would put into the game (for checking them); the game folder is only read.
         if (args.Length == 4 && args[0] == "--driving-preview") return DrivingPreview(args[1], args[2], args[3]);
@@ -143,6 +144,7 @@ internal static class Program
             switch (args[i])
             {
                 case "--flat": vr = false; break;
+                case "--no-ui" or "--launch": break;
                 case "--game": game = Value(); break;
                 case "--runtime":
                     var name = Value();
@@ -160,6 +162,8 @@ internal static class Program
         {
             var request = SessionRequests.From(settings, game, vr, runtime, scan, driving);
             var result = GameSession.RunAsync(request, new Progress<string>()).GetAwaiter().GetResult();
+            // What the in-game settings panel saved, as after a session from the window (not for test runs with --set).
+            if (!args.Contains("--set") && settings.MergePanel()) settings.Save();
             return result.VrProblem is not null ? 2 : result.Crash is not null ? 4 : result.ExitCode;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

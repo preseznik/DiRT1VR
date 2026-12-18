@@ -1004,6 +1004,8 @@ bool PerfLayer(XrCompositionLayerQuad& quad) {
         s.stats.cockpit = s.wasStereo;
         s.stats.gpuPercent = perf::GpuPercent();
         s.stats.gpuMs = perf::GpuMs();
+        s.stats.cpuPercent = perf::CpuPercent();
+        s.stats.cpuThreadPercent = perf::CpuThreadPercent();
         ++s.stats.version;
         s.frameMsSum = s.frameMsMax = s.workMsSum = 0;
         s.frameCount = 0;

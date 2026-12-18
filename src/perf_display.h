@@ -6,7 +6,7 @@
 
 namespace dirt1vr::perf {
 
-constexpr unsigned kWidth = 512, kHeight = 208;
+constexpr unsigned kWidth = 512, kHeight = 248;
 
 struct Stats {
     double frameMs{};   // between frames (xrWaitFrame to xrWaitFrame), averaged
@@ -16,6 +16,8 @@ struct Stats {
     bool cockpit{};     // the frame was in stereo (in the cockpit)
     double gpuPercent{-1}; // the GPU's 3D engine, all processes (Windows' GPU Engine counters); -1: unknown
     double gpuMs{-1};      // the GPU's time for the game's frame (D3D9 timestamps); -1: unknown
+    double cpuPercent{-1};       // the game's CPU time over all cores, percent; -1: unknown
+    double cpuThreadPercent{-1}; // its busiest thread, percent of one core
     unsigned version{};
 };
 
@@ -23,6 +25,8 @@ struct Stats {
 // thread of its own, and its time for each frame, measured with timestamp queries around the
 // frame's commands (OnFrameEnd before Present, OnFrameStart after it, on the render thread).
 void Touch() noexcept;
+double CpuPercent() noexcept;
+double CpuThreadPercent() noexcept;
 // The GPU load sampled all the time (the VR session's performance summary, perf_summary.cpp).
 void KeepWatching() noexcept;
 double GpuPercent() noexcept;

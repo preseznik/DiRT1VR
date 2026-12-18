@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.13
+
+- The frame rate display shows the game's CPU load: all cores, and its busiest thread (near 100 %
+  there means the game's own thread holds the frame rate back). The display stays fixed in place by
+  default (its toggle is in the VR settings panel and the launcher, since 0.2.8).
+- Before each launch, an NVIDIA shader cache file of DiRT that has grown to 512 MB or more is removed
+  (the driver builds it again): too large, it can close the 32-bit game while it loads.
+- `DiRT1VR.exe --no-ui` (or `--launch`) starts DiRT in VR with the saved settings without the launcher
+  window, for a desktop shortcut; `--flat` for the monitor.
+
 ## 0.2.12
 
 - **Hide driver** and **Hide co-driver** (VR section, off by default): your own driver's or

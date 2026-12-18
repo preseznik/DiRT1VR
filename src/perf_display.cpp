@@ -7,6 +7,7 @@ namespace Gdiplus { using std::min; using std::max; }
 #include <gdiplus.h>
 #include <pdh.h>
 #include <pdhmsg.h>
+#include <tlhelp32.h>
 #include <string>
 #include <atomic>
 #include <vector>
@@ -18,30 +19,73 @@ bool gdiplusReady{};
 
 std::atomic<ULONGLONG> shownTick{0};
 std::atomic<double> gpuPercent{-1}, gpuMs{-1};
+std::atomic<double> cpuPercent{-1}, cpuThreadPercent{-1}; // the game's CPU: all cores' share, its busiest thread's of one core
 std::atomic<bool> always{false}; // the VR session's performance summary keeps the GPU load sampled
 bool Shown() noexcept { return GetTickCount64() - shownTick.load() < 2000; }
 
 // The GPU's load: Windows' "GPU Engine" counters of the 3D engines (one instance per process and
 // engine), summed per adapter; the busiest adapter's sum, at most 100 %.
+ULONGLONG FileTimeValue(const FILETIME& t) { return (ULONGLONG(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
+
+// The game's CPU load over the last second: the process's time over all cores, and its busiest
+// thread's share of one core (a game held back by its render thread shows that near 100 %).
+void SampleCpu() {
+    static ULONGLONG lastWall = 0, lastProcess = 0;
+    static std::vector<std::pair<DWORD, ULONGLONG>> lastThreads;
+    static const DWORD cores = [] { SYSTEM_INFO info{}; GetSystemInfo(&info); return info.dwNumberOfProcessors ? info.dwNumberOfProcessors : 1; }();
+    FILETIME created, exited, kernel, user, now;
+    GetSystemTimeAsFileTime(&now);
+    const ULONGLONG wall = FileTimeValue(now);
+    if(!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) return;
+    const ULONGLONG process = FileTimeValue(kernel) + FileTimeValue(user);
+    std::vector<std::pair<DWORD, ULONGLONG>> threads;
+    if(HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); snapshot != INVALID_HANDLE_VALUE) {
+        THREADENTRY32 entry{sizeof entry};
+        for(BOOL more = Thread32First(snapshot, &entry); more; more = Thread32Next(snapshot, &entry)) {
+            if(entry.th32OwnerProcessID != GetCurrentProcessId()) continue;
+            if(HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID)) {
+                if(GetThreadTimes(thread, &created, &exited, &kernel, &user))
+                    threads.emplace_back(entry.th32ThreadID, FileTimeValue(kernel) + FileTimeValue(user));
+                CloseHandle(thread);
+            }
+            entry.dwSize = sizeof entry;
+        }
+        CloseHandle(snapshot);
+    }
+    if(lastWall && wall > lastWall) {
+        const double span = double(wall - lastWall);
+        cpuPercent = (std::min)(100.0, double(process - lastProcess) * 100.0 / (span * cores));
+        double busiest = 0;
+        for(const auto& [id, time] : threads)
+            for(const auto& [lastId, lastTime] : lastThreads)
+                if(id == lastId && time >= lastTime) busiest = (std::max)(busiest, double(time - lastTime) * 100.0 / span);
+        cpuThreadPercent = (std::min)(100.0, busiest);
+    }
+    lastWall = wall;
+    lastProcess = process;
+    lastThreads = std::move(threads);
+}
+
 DWORD WINAPI GpuWatch(void*) {
     PDH_HQUERY query{};
     PDH_HCOUNTER counter{};
+    bool gpu = true;
     if(const PDH_STATUS status = PdhOpenQueryW(nullptr, 0, &query); status != ERROR_SUCCESS) {
         Log("frame rate display: no GPU load (PDH query %08lx)", static_cast<unsigned long>(status));
-        return 0;
-    }
-    if(const PDH_STATUS status = PdhAddEnglishCounterW(query, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &counter);
+        gpu = false;
+    } else if(const PDH_STATUS status = PdhAddEnglishCounterW(query, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &counter);
        status != ERROR_SUCCESS) {
         Log("frame rate display: no GPU load (GPU Engine counters %08lx)", static_cast<unsigned long>(status));
         PdhCloseQuery(query);
-        return 0;
+        gpu = false;
     }
-    PdhCollectQueryData(query);
+    if(gpu) PdhCollectQueryData(query);
     std::vector<BYTE> buffer;
     for(;;) {
         Sleep(1000);
-        if(!Shown() && !always) { gpuPercent = -1; continue; }
-        if(PdhCollectQueryData(query) != ERROR_SUCCESS) continue;
+        if(!Shown() && !always) { gpuPercent = cpuPercent = cpuThreadPercent = -1; continue; }
+        SampleCpu();
+        if(!gpu || PdhCollectQueryData(query) != ERROR_SUCCESS) continue;
         DWORD size = 0, count = 0;
         if(PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &count, nullptr) != PDH_MORE_DATA) continue;
         buffer.resize(size);
@@ -63,7 +107,8 @@ DWORD WINAPI GpuWatch(void*) {
         gpuPercent = (std::min)(busiest, 100.0);
         static unsigned samples = 0;
         if(++samples % 30 == 1)
-            Log("frame rate display: GPU %.0f %% busy (%zu adapters), %.1f ms a frame", gpuPercent.load(), adapters.size(), gpuMs.load());
+            Log("frame rate display: GPU %.0f %% busy (%zu adapters), %.1f ms a frame; CPU %.0f %% (busiest thread %.0f %%)", gpuPercent.load(),
+                adapters.size(), gpuMs.load(), cpuPercent.load(), cpuThreadPercent.load());
     }
 }
 
@@ -144,6 +189,8 @@ void KeepWatching() noexcept {
     Watch();
 }
 double GpuPercent() noexcept { return gpuPercent.load(); }
+double CpuPercent() noexcept { return cpuPercent.load(); }
+double CpuThreadPercent() noexcept { return cpuThreadPercent.load(); }
 double GpuMs() noexcept { return Shown() ? gpuMs.load() : -1; }
 
 void OnFrameStart(IDirect3DDevice9* device) noexcept {
@@ -201,6 +248,11 @@ bool Paint(BYTE* pixels, const Stats& stats) noexcept {
     else
         swprintf_s(line, L"GPU: measuring");
     g.DrawString(line, -1, &fine, PointF(22, 160), &white);
+    if(stats.cpuPercent >= 0)
+        swprintf_s(line, L"CPU %.0f %%, busiest thread %.0f %%", stats.cpuPercent, stats.cpuThreadPercent);
+    else
+        swprintf_s(line, L"CPU: measuring");
+    g.DrawString(line, -1, &fine, PointF(22, 200), &grey);
     return g.GetLastStatus() == Ok;
 }
 
