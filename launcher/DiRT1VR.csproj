@@ -13,6 +13,8 @@
     <RootNamespace>DiRT1VR</RootNamespace>
     <AssemblyName>DiRT1VR</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The badge (assets\DiRT1VR.png, tools\make-launcher-icon.ps1): the exe's, the windows' and the shortcuts' icon. -->
+    <ApplicationIcon>assets\DiRT1VR.ico</ApplicationIcon>
     <!-- The manifest declares per-monitor DPI v2 for WPF; WinForms is told the same in code. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <Version>0.2.14</Version>
@@ -34,6 +36,14 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The badge: the WPF windows' logo (a pack resource) and, for the classic look, the logo and
+         the forms' icon (embedded resources). -->
+    <Resource Include="assets\DiRT1VR-logo.png" />
+    <EmbeddedResource Include="assets\DiRT1VR-logo.png" LogicalName="DiRT1VR.logo.png" />
+    <EmbeddedResource Include="assets\DiRT1VR.ico" LogicalName="DiRT1VR.icon.ico" />
+    <None Remove="assets\**" />
   </ItemGroup>
   <ItemGroup>
     <!-- The d3d9.dll proxy, staged into the game folder for each session. -->

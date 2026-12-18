@@ -18,7 +18,8 @@
             <TabItem Header="ABOUT" AutomationProperties.Name="About">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="22,16,22,16">
                     <StackPanel>
-                        <TextBlock Text="DIRT 1 VR" FontFamily="{DynamicResource Display}" FontSize="34" />
+                        <Image Source="/assets/DiRT1VR-logo.png" Width="160" Height="160" HorizontalAlignment="Left"
+                               RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="DiRT 1 VR" />
                         <TextBlock x:Name="Version" Margin="0,4,0,12" FontWeight="Bold" />
                         <TextBlock Margin="0,0,0,16" Text="Colin McRae: DiRT (2007) in a VR headset through OpenXR: menus on a flat virtual screen, the race in 3D from the cockpit with head tracking, the race HUD on its own panel, and an in-game VR settings panel." />
                         <WrapPanel x:Name="Links" />

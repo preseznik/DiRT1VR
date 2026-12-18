@@ -44,6 +44,7 @@ internal sealed class DrivingControlsForm : Form
     {
         controls = new DrivingControls { Enabled = current.Enabled, WheelRotation = current.WheelRotation, Bindings = [.. current.Bindings] };
         Text = "Driving controls";
+        Icon = Theme.AppIcon;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         FormBorderStyle = FormBorderStyle.FixedDialog;

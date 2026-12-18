@@ -13,6 +13,7 @@ internal sealed class AboutForm : Form
     public AboutForm(int tab = 0)
     {
         Text = "DiRT 1 VR — Help / About";
+        Icon = Theme.AppIcon;
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(760, 600);
         MinimumSize = new Size(520, 420);
@@ -28,7 +29,11 @@ internal sealed class AboutForm : Form
         tabs.TabPages.AddRange([about, help, news]);
 
         var content = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Dock = DockStyle.Top };
-        content.Controls.Add(new Label { Text = "DiRT 1 VR", AutoSize = true, Font = new Font(Font.FontFamily, 18, FontStyle.Bold) });
+        content.Controls.Add(new PictureBox
+        {
+            Image = Theme.Logo, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(150, 150), AccessibleName = "DiRT 1 VR",
+            AccessibleRole = AccessibleRole.Graphic, Tag = "keep",
+        });
         content.Controls.Add(new Label
         {
             Text = $"Version {Updates.CurrentVersion}" + (Updates.Commit.Length > 0 ? $" (commit {Updates.Commit})" : ""), AutoSize = true,

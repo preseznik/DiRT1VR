@@ -173,6 +173,7 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         Text = $"{LauncherState.Title} {Updates.CurrentVersion}";
+        Icon = Theme.AppIcon;
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(560, 420);
         FormBorderStyle = FormBorderStyle.Sizable;

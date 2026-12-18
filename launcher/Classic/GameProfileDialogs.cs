@@ -44,7 +44,7 @@ internal static class GameProfileDialogs
     {
         using var form = new Form
         {
-            Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            Text = title, Icon = Theme.AppIcon, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
             MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Font = Theme.Body(), Padding = new Padding(18),
         };

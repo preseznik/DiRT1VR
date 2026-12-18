@@ -31,6 +31,7 @@ OutputBaseFilename=DiRT1VR-{#PackageVersion}-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\launcher\assets\DiRT1VR.ico
 CloseApplications=no
 AppMutex=DiRT1VR.Launcher
 SetupLogging=yes

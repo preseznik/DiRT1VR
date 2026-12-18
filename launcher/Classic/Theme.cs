@@ -31,6 +31,14 @@ internal static class Theme
 
     public static int Px(Control control, int value) => (int)Math.Round(value * control.DeviceDpi / 96.0);
 
+    // The badge (launcher\assets): the logo in the masthead and About, and every form's icon.
+    private static Image? logo;
+    private static Icon? icon;
+    public static Image Logo => logo ??= Image.FromStream(Resource("DiRT1VR.logo.png"));
+    public static Icon AppIcon => icon ??= new Icon(Resource("DiRT1VR.icon.ico"));
+    private static Stream Resource(string name) =>
+        typeof(Theme).Assembly.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing resource {name}");
+
     // Roles a control can take (Tag): "primary" (the red Launch VR), "on-ink" (a control on the ink
     // footer or tab bar), "keep" (left as it is).
     public static void Apply(Control root)
@@ -179,9 +187,6 @@ internal sealed class Masthead : Panel
         using var ink = new SolidBrush(on ? Theme.Ink : SystemColors.ControlText);
         using var red = new SolidBrush(on ? Theme.Red : SystemColors.Highlight);
         g.FillRectangle(red, 0, 0, Width, P(8));
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        using var big = Theme.Display(27);
-        g.DrawString(title.ToUpperInvariant(), big, ink, P(16), P(11));
         // The band climbs to the right: lower at its left end, as the style's lead band.
         var top = P(54);
         var band = new[] { new Point(0, top + P(5)), new Point(Math.Min(Width, P(560)), top), new Point(Math.Min(Width, P(536)), top + P(30)), new Point(0, top + P(32)) };
@@ -189,9 +194,13 @@ internal sealed class Masthead : Panel
         g.FillPolygon(red, band);
         g.SmoothingMode = SmoothingMode.None;
         using var small = Theme.Body(9.5f, FontStyle.Bold);
-        TextRenderer.DrawText(g, kicker.ToUpperInvariant(), small, new Rectangle(P(18), top + P(4), P(520), P(26)),
+        TextRenderer.DrawText(g, kicker.ToUpperInvariant(), small, new Rectangle(P(106), top + P(4), P(440), P(26)),
             on ? Theme.Light : SystemColors.HighlightText, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
         g.FillRectangle(ink, 0, Height - P(4), Width, P(4));
+        // The badge over the rules and the band, at the left.
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.DrawImage(Theme.Logo, new Rectangle(P(10), P(1), P(90), P(90)));
     }
 }
 
