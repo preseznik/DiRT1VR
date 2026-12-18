@@ -2,11 +2,63 @@
 
 ## 0.2.14
 
-- Direct start **Mode**: **Race** (Rally World's single race against the field, as before),
-  **Practice** (the same event's shakedown: alone on the track, the laps you pick) or **Time trial**
-  (Rally World's Time Trial: alone against the clock, with rally stages and hill climbs as well as
-  the circuits). The time trial keeps its own choice of stage and car; its lists are what your save
-  has unlocked. Exit in the pause menu and Quit after the run quit DiRT, as for a race.
+The first public release of DiRT 1 VR: stereo VR with head tracking for Colin McRae: DiRT (2007),
+with a desktop launcher.
+
+**Install**
+
+- You need Windows 10/11 (64-bit) with a Direct3D 12 graphics card, **DiRT 1.2.0.0** (patch 1.21),
+  and a headset with a **32-bit OpenXR runtime**: Virtual Desktop (VDXR), SteamVR (Reverb G2 and
+  other Windows Mixed Reality headsets, Index, Vive, Pimax) or Meta Quest Link.
+- Run `DiRT1VR-0.2.14-Setup.exe` (for your Windows account, no administrator needed), or unpack the
+  portable `DiRT1VR-0.2.14.zip` anywhere. Neither touches the game folder: the launcher brings the
+  renderer in only while a VR session runs, and puts every changed game file back when DiRT closes.
+- The installer isn't signed, so Windows SmartScreen may ask before it runs it. The launcher updates
+  itself from these releases.
+
+**What's in it**
+
+- **3D in the cockpit:** each eye drawn on its own with head tracking, at your headset's resolution,
+  in the helmet view (default) or the dashboard view, with a steady cockpit camera. Menus, loading
+  screens, chase cameras and replays are on a curved virtual screen in front of you; F9 switches the
+  race between 3D and that screen. Ctrl+Delete (or a controller or wheel button) recentres.
+- **Race HUD in the car:** its own panel, fixed in the cockpit or following your view, with a choice
+  of which parts it shows (gauges, map, times, pace note arrows, damage and more).
+- **VR settings panel in the game:** Tab, or Back on an Xbox controller, changes the seat, HUD and
+  menu screen live. Seats are saved per car; Ctrl + numpad moves the seat too.
+- **Direct start:** Race (a Rally World single race against the field), Practice (its shakedown) or
+  Time trial (rally stages, hill climbs and circuits), picked in the launcher from what your save has
+  unlocked, with difficulty and gearbox. The mod sets the race up inside DiRT and skips the title
+  screen and menus; your save is read directly, without starting the game.
+- **Game profiles:** several DiRT careers side by side, a new career, or your save with everything
+  unlocked, with a backup and Undo before each switch.
+- **Driving controls:** bind wheel, pedals, shifter, Xbox controller or keys with a wizard and a
+  live input view, wheel rotation, force feedback weight and vibration, controller rumble with engine
+  and braking effects.
+- **Picture and speed:** VR quality presets (VR Ultra to Potato) with motion blur off, *Recommend for
+  this PC* from your last session's frame rate, an FPS, CPU and GPU display (Ctrl+F), hide driver and
+  co-driver, cockpit near clip, trackside detail all around, corrected shadows and opponent car
+  detail in both eyes, and 3D screenshots (Ctrl+F12).
+- **More:** background play (DiRT keeps racing behind a VR dashboard), DiRT's UDP telemetry for
+  SimHub and motion rigs, VR settings profiles per headset, Stop VR to hand back the headset while
+  DiRT goes on on the monitor, `--no-ui` for a desktop shortcut, and a Modern or Classic launcher
+  look.
+
+New since 0.2.13: the Direct start **Mode** (Race, Practice, Time trial). The time trial keeps its
+own choice of stage and car; Exit in the pause menu and Quit after the run quit DiRT, as for a race.
+The full history is in [CHANGELOG.md](https://github.com/preseznik/DiRT1VR/blob/main/CHANGELOG.md).
+
+**Known limits**
+
+- Only DiRT 1.2.0.0 with patch 1.21 (`DiRT.exe` SHA-256 `e10268f8…`) runs in VR; **Launch** still
+  starts other builds on the monitor.
+- Chase cameras and replays are shown on the flat virtual screen, not in 3D.
+- Another mod's `d3d9.dll` (ReShade, an FPS limiter) can't run alongside it; the launcher never
+  overwrites one.
+- Wheels and force feedback have had little testing so far. Please report how they behave.
+
+To report a problem, turn on **Setup → Logs → Diagnostic logging**, play until it happens, then
+click **Open logs** and attach `launcher.log` and `proxy.log` from the newest session folder.
 
 ## 0.2.13
 
