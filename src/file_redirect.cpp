@@ -12,6 +12,7 @@ struct Served {
     std::wstring name; // under the game folder
     std::wstring copy;
     bool (*allow)();
+    bool logged;
 };
 Served served[4];
 int servedCount = 0;
@@ -30,7 +31,13 @@ bool EndsWith(const wchar_t* path, const std::wstring& tail) {
 // The copy to open for this path (null: the file itself).
 const wchar_t* CopyFor(const wchar_t* path) {
     for(int i = 0; i < servedCount; ++i)
-        if(EndsWith(path, served[i].name) && (!served[i].allow || served[i].allow())) return served[i].copy.c_str();
+        if(EndsWith(path, served[i].name) && (!served[i].allow || served[i].allow())) {
+            if(!served[i].logged) {
+                served[i].logged = true;
+                Log("game files: DiRT reads %ls from the changed copy", served[i].name.c_str());
+            }
+            return served[i].copy.c_str();
+        }
     return nullptr;
 }
 

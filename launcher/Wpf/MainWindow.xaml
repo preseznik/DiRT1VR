@@ -137,9 +137,6 @@
                                         <w:Field Label="Difficulty" ToolTip="The field's pace and how much damage hurts, as on DiRT's difficulty screen (Rookie to Pro). DiRT's own: the difficulty DiRT has for the single race.">
                                             <ComboBox ItemsSource="{Binding DifficultyChoices}" SelectedItem="{Binding Difficulty}" MinWidth="120" AutomationProperties.Name="Difficulty" />
                                         </w:Field>
-                                        <w:Field Label="Gearbox" ToolTip="Automatic or manual for this race only; your profile's own setting is not changed.">
-                                            <ComboBox ItemsSource="{Binding GearboxChoices}" SelectedItem="{Binding Gearbox}" MinWidth="120" AutomationProperties.Name="Gearbox" />
-                                        </w:Field>
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding DirectStartNote}" Margin="0,6,0,0" />
                                     <Button Content="{Binding ScanButton}" Command="{Binding Scan}" Margin="0,8,0,0" HorizontalAlignment="Left"
@@ -300,6 +297,15 @@
                                     </w:Field>
                                     <w:Field Label="Controller rumble" ToolTip="How strong an Xbox controller's rumble is: 100 % is the game's own, which is weak on a controller. More makes weak rumble stronger; full rumble stays full.">
                                         <w:UnitSlider Minimum="100" Maximum="400" Step="25" Unit="%" Value="{Binding RumblePercent}" AutomationProperties.Name="Controller rumble" />
+                                    </w:Field>
+                                    <w:Field Label="Gearbox" ToolTip="Automatic or manual (sequential: DiRT 1 has no clutch or H-pattern) for every race of this launch; your profile's own setting is not changed. Your profile's: as set in DiRT's options.">
+                                        <ComboBox ItemsSource="{Binding GearboxChoices}" SelectedItem="{Binding Gearbox}" MinWidth="120" HorizontalAlignment="Left" AutomationProperties.Name="Gearbox" />
+                                    </w:Field>
+                                    <w:Field Label="Wheel weight" ToolTip="How heavy a force feedback wheel feels: the game's steering forces and friction, percent of its own (100 %). DiRT 1 reads a changed copy of forcefeedback\devicesetup.xml; the game folder is not changed.">
+                                        <w:UnitSlider Minimum="0" Maximum="200" Step="10" Unit="%" Value="{Binding FfbWeight}" AutomationProperties.Name="Wheel weight" />
+                                    </w:Field>
+                                    <w:Field Label="Wheel vibration" ToolTip="How strong a force feedback wheel's effects are (bumps, surfaces, impacts), percent of the game's own (100 %).">
+                                        <w:UnitSlider Minimum="0" Maximum="200" Step="10" Unit="%" Value="{Binding FfbEffects}" AutomationProperties.Name="Wheel vibration" />
                                     </w:Field>
                                     <w:Field Label="Engine rumble" ToolTip="Rumble from the engine on the controller you drive with: stronger as it revs, a pulse at the limiter. 0 % is off.">
                                         <w:UnitSlider Minimum="0" Maximum="100" Step="5" Unit="%" Value="{Binding RumbleEngine}" AutomationProperties.Name="Engine rumble" />

@@ -11,6 +11,8 @@ internal sealed class MainForm : Form
     private readonly ValueSlider eyePercent = new(50, 150, 5, "%");
     private readonly ValueSlider fovPercent = new(70, 100, 5, "%");
     private readonly ValueSlider rumblePercent = new(100, 400, 25, "%");
+    private readonly ValueSlider ffbWeight = new(0, 200, 10, "%");
+    private readonly ValueSlider ffbEffects = new(0, 200, 10, "%");
     private readonly ValueSlider rumbleEngine = new(0, 100, 5, "%");
     private readonly ValueSlider rumbleBraking = new(0, 100, 5, "%");
     private readonly ComboBox msaa = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Items = { "The game's setting", "Off", "2x", "4x" } };
@@ -250,6 +252,9 @@ internal sealed class MainForm : Form
         };
         ShowDriving();
         Row(controls, "Controller rumble", rumblePercent, "How strong an Xbox controller's rumble is: 100 % is the game's own, which is weak on a controller. More makes weak rumble stronger; full rumble stays full.");
+        Row(controls, "Gearbox", dsGearbox, "Automatic or manual (sequential: DiRT 1 has no clutch or H-pattern) for every race of this launch; your profile's own setting is not changed. Your profile's: as set in DiRT's options.");
+        Row(controls, "Wheel weight", ffbWeight, "How heavy a force feedback wheel feels: the game's steering forces and friction, percent of its own (100 %). DiRT 1 reads a changed copy of forcefeedback\\devicesetup.xml; the game folder is not changed.");
+        Row(controls, "Wheel vibration", ffbEffects, "How strong a force feedback wheel's effects are (bumps, surfaces, impacts), percent of the game's own (100 %).");
         Row(controls, "Engine rumble", rumbleEngine, "Rumble from the engine on the controller you drive with: stronger as it revs, a pulse at the limiter. 0 % is off.");
         Row(controls, "Braking rumble", rumbleBraking, "Rumble when you brake, stronger with the brake and the speed, and a fast pulse when a wheel locks. 0 % is off.");
         Span(controls, levelHorizon, "Recentring turns the view to where you look but keeps the horizon level. Off: it also takes your head's tilt.");
@@ -295,7 +300,6 @@ internal sealed class MainForm : Form
         Row(directTable, "Car", dsCar, "Your car (its first livery).");
         Row(directTable, "Laps", dsLaps, "For circuit races; stages ignore it.");
         Row(directTable, "Difficulty", dsDifficulty, "The field's pace and how much damage hurts, as on DiRT's difficulty screen (Rookie to Pro). DiRT's own: the difficulty DiRT has for the single race.");
-        Row(directTable, "Gearbox", dsGearbox, "Automatic or manual for this race only; your profile's own setting is not changed.");
         foreach (var (_, label) in LauncherSettings.Difficulties) dsDifficulty.Items.Add(label);
         foreach (var (_, label) in LauncherSettings.Gearboxes) dsGearbox.Items.Add(label);
         Span(directTable, dsNote);
@@ -716,6 +720,8 @@ internal sealed class MainForm : Form
         fovPercent.Value = Math.Clamp(settings.FovPercent, 70, 100);
         rumblePercent.Value = Math.Clamp(settings.RumblePercent, 100, 400);
         rumbleEngine.Value = Math.Clamp(settings.RumbleEngine, 0, 100);
+        ffbWeight.Value = Math.Clamp(settings.FfbWeight, 0, 200);
+        ffbEffects.Value = Math.Clamp(settings.FfbEffects, 0, 200);
         rumbleBraking.Value = Math.Clamp(settings.RumbleBraking, 0, 100);
         msaa.SelectedIndex = settings.Msaa switch { < 0 => 0, 0 or 1 => 1, 2 => 2, _ => 3 };
         eyeSize.Text = LauncherState.EyeSizeNote();
@@ -782,6 +788,8 @@ internal sealed class MainForm : Form
         settings.FovPercent = fovPercent.Value;
         settings.RumblePercent = rumblePercent.Value;
         settings.RumbleEngine = rumbleEngine.Value;
+        settings.FfbWeight = ffbWeight.Value;
+        settings.FfbEffects = ffbEffects.Value;
         settings.RumbleBraking = rumbleBraking.Value;
         settings.Msaa = msaa.SelectedIndex switch { 0 => -1, 1 => 0, 2 => 2, _ => 4 };
         settings.ScreenDistanceCm = screenDistance.Value;
@@ -922,7 +930,7 @@ internal sealed class MainForm : Form
         rallyWorld = dsLists.Disciplines;
         dsLaps.Value = Math.Clamp(settings.DirectStartLaps, 1, 5);
         dsDifficulty.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.Difficulties, d => d.Value == settings.DirectStartDifficulty));
-        dsGearbox.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.Gearboxes, g => g.Value == settings.DirectStartGearbox));
+        dsGearbox.SelectedIndex = Math.Max(0, Array.FindIndex(LauncherSettings.Gearboxes, g => g.Value == settings.Gearbox));
         var saved = settings.DirectStartEvent.Split('|');
         string Saved(int i) => saved.Length == 5 ? saved[i] : "";
         dsFilling = true;
@@ -933,7 +941,7 @@ internal sealed class MainForm : Form
         directStart.Checked = settings.DirectStart && rallyWorld.Count > 0;
         dsFilling = false;
         // The lists show once the events are known; until then the tick reads them.
-        foreach (Control c in new Control[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps, dsDifficulty, dsGearbox })
+        foreach (Control c in new Control[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar, dsLaps, dsDifficulty })
         {
             c.Visible = rallyWorld.Count > 0;
             if (rowLabels.TryGetValue(c, out var label)) label.Visible = c.Visible;
@@ -999,7 +1007,7 @@ internal sealed class MainForm : Form
     {
         settings.DirectStartLaps = (int)dsLaps.Value;
         if (dsDifficulty.SelectedIndex >= 0) settings.DirectStartDifficulty = LauncherSettings.Difficulties[dsDifficulty.SelectedIndex].Value;
-        if (dsGearbox.SelectedIndex >= 0) settings.DirectStartGearbox = LauncherSettings.Gearboxes[dsGearbox.SelectedIndex].Value;
+        if (dsGearbox.SelectedIndex >= 0) settings.Gearbox = LauncherSettings.Gearboxes[dsGearbox.SelectedIndex].Value;
         var picks = new[] { dsDiscipline, dsCountry, dsTrack, dsClass, dsCar }.Select(b => (b.SelectedItem as Choice)?.Id ?? "").ToArray();
         if (picks.All(p => p.Length > 0)) settings.DirectStartEvent = RallyWorld.Event(picks[0], picks[1], picks[2], picks[3], picks[4]);
         if (rallyWorld.Count > 0) settings.DirectStart = directStart.Checked;

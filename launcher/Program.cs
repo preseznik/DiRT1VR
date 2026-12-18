@@ -27,7 +27,8 @@ internal static class Program
         if (args.Length == 4 && args[0] == "--driving-preview") return DrivingPreview(args[1], args[2], args[3]);
         // DiRT1VR.exe --driving-dialog <file> [classic]: opens the Driving controls dialog (the Modern
         // or Classic one) as it opens from the launcher, writes the devices it lists and its status
-        // line into <file>, and closes it without saving (tests of an installed launcher).
+        // line into <file>, and closes it without saving (tests of an installed launcher);
+        // DIRT1VR_DIALOG_SHOT=<png>: a picture of it too.
         if (args.Length is 2 or 3 && args[0] == "--driving-dialog") return DrivingDialog(args[1], args.Length == 3 && args[2] == "classic");
         // The window: the WPF launcher, or the WinForms one (Classic) when chosen. Both run the same Core.
         // If the WPF window cannot open (a broken graphics stack, a theme error), the Classic one
@@ -62,7 +63,18 @@ internal static class Program
             ApplicationConfiguration.Initialize();
             using var form = new DrivingControlsForm(new DrivingControls());
             var timer = new System.Windows.Forms.Timer { Interval = 2000 };
-            timer.Tick += (_, _) => { timer.Stop(); report = form.Report().ToList(); form.Close(); };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                report = form.Report().ToList();
+                if (Environment.GetEnvironmentVariable("DIRT1VR_DIALOG_SHOT") is { Length: > 0 } shot)
+                {
+                    using var bitmap = new System.Drawing.Bitmap(form.Width, form.Height);
+                    form.DrawToBitmap(bitmap, new System.Drawing.Rectangle(0, 0, form.Width, form.Height));
+                    bitmap.Save(shot);
+                }
+                form.Close();
+            };
             form.Shown += (_, _) => timer.Start();
             System.Windows.Forms.Application.Run(form);
         }
@@ -71,7 +83,21 @@ internal static class Program
             var app = Wpf.LauncherApp.Create();
             var window = new Wpf.DrivingWindow(new DrivingControls()) { WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen };
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            timer.Tick += (_, _) => { timer.Stop(); report = window.Report().ToList(); window.Close(); };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                report = window.Report().ToList();
+                if (Environment.GetEnvironmentVariable("DIRT1VR_DIALOG_SHOT") is { Length: > 0 } shot && window.Content is System.Windows.FrameworkElement content)
+                {
+                    var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    picture.Render(content);
+                    var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));
+                    using var file = File.Create(shot);
+                    png.Save(file);
+                }
+                window.Close();
+            };
             window.ContentRendered += (_, _) => timer.Start();
             app.Run(window);
         }

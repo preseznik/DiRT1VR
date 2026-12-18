@@ -42,7 +42,7 @@ internal sealed class DrivingControlsForm : Form
 
     public DrivingControlsForm(DrivingControls current)
     {
-        controls = new DrivingControls { Enabled = current.Enabled, Bindings = [.. current.Bindings] };
+        controls = new DrivingControls { Enabled = current.Enabled, WheelRotation = current.WheelRotation, Bindings = [.. current.Bindings] };
         Text = "Driving controls";
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -77,6 +77,7 @@ internal sealed class DrivingControlsForm : Form
             clear.Click += (_, _) => { Stop(); controls.Bindings.RemoveAll(b => b.Action == action && b.DeviceId == DeviceId()); ShowBindings(); };
             layout.Controls.Add(clear);
         }
+        Spanned(ExtrasRow());
         Spanned(status);
         var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
         buttons.Controls.AddRange([wizardButton, xbox, save, cancel]);
@@ -107,6 +108,89 @@ internal sealed class DrivingControlsForm : Form
     }
 
     public DrivingControls Result => controls;
+
+    // Wheel rotation (the steering saturation from your wheel's rotation and the one wanted in DiRT)
+    // and named sets of bindings, as the sibling mods (the Modern look's DrivingWindow too).
+    private readonly NumericUpDown wheelDegrees = new() { Minimum = DrivingControls.MinimumWheelRotation, Maximum = DrivingControls.MaximumWheelRotation, Width = 70, AccessibleName = "Your wheel's rotation in degrees" };
+    private readonly NumericUpDown gameDegrees = new() { Minimum = DrivingControls.MinimumGameRotation, Maximum = DrivingControls.MaximumWheelRotation, Width = 70, AccessibleName = "Steering rotation in DiRT in degrees" };
+    private readonly ComboBox sets = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180, AccessibleName = "Saved sets" };
+
+    private Control ExtrasRow()
+    {
+        var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 8, 0, 0) };
+        var rotation = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        Label Text(string t) => new() { Text = t, AutoSize = true, Padding = new Padding(0, 6, 4, 0) };
+        var apply = new Button { Text = "Apply rotation", AutoSize = true };
+        new ToolTip().SetToolTip(apply, "Sets Steer Left and Steer Right's saturation so DiRT reaches full lock at the rotation you want. Use your wheel's rotation as set in its software (Fanatec: the SEN value).");
+        rotation.Controls.AddRange([Text("Wheel rotation: your wheel"), wheelDegrees, Text("°, in DiRT"), gameDegrees, Text("°"), apply]);
+        apply.Click += (_, _) =>
+        {
+            Stop();
+            int wheel = (int)wheelDegrees.Value, game = (int)gameDegrees.Value;
+            try
+            {
+                controls.ApplyWheelRotation(wheel, game);
+                ShowBindings($"Steering reaches full lock at {game}° of your {wheel}° wheel (saturation {(decimal)game / wheel:P0}).");
+            }
+            catch (IOException error) { ShowBindings(error.Message); }
+        };
+        var setRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        var load = new Button { Text = "Load", AutoSize = true };
+        var saveAs = new Button { Text = "Save as…", AutoSize = true };
+        var delete = new Button { Text = "Delete", AutoSize = true };
+        setRow.Controls.AddRange([Text("Saved sets"), sets, load, saveAs, delete]);
+        load.Click += (_, _) =>
+        {
+            Stop();
+            if (sets.SelectedItem is not string name || DrivingControls.LoadSet(name) is not { } set) return;
+            controls.Bindings = [.. set.Bindings];
+            controls.WheelRotation = set.WheelRotation;
+            enabled.Checked = set.Enabled || set.Bindings.Count > 0;
+            ShowRotation();
+            ShowBindings($"\"{name}\" loaded. Save keeps it for the next launch.");
+        };
+        saveAs.Click += (_, _) =>
+        {
+            Stop();
+            if (GameProfileDialogs.Text(this, "A name for these driving controls", sets.SelectedItem as string ?? "") is not { } name) return;
+            try
+            {
+                controls.Enabled = enabled.Checked;
+                controls.SaveSet(name);
+                FillSets(name);
+                ShowBindings($"Saved as \"{name}\".");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowBindings(error.Message); }
+        };
+        delete.Click += (_, _) =>
+        {
+            if (sets.SelectedItem is not string name
+                || MessageBox.Show(this, $"Delete the saved set \"{name}\"?", "Driving controls", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            try { DrivingControls.DeleteSet(name); FillSets(null); ShowBindings($"\"{name}\" deleted."); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowBindings(error.Message); }
+        };
+        panel.Controls.Add(rotation);
+        panel.Controls.Add(setRow);
+        FillSets(null);
+        ShowRotation();
+        return panel;
+    }
+
+    private void FillSets(string? select)
+    {
+        sets.Items.Clear();
+        foreach (var name in DrivingControls.SetNames()) sets.Items.Add(name);
+        sets.SelectedItem = select ?? (sets.Items.Count > 0 ? sets.Items[0] : null);
+    }
+
+    private void ShowRotation()
+    {
+        var steering = controls.SteeringWheel();
+        var wheel = controls.WheelRotation > 0 ? controls.WheelRotation : DrivingControls.SuggestedWheelRotation(steering?[0].Device) is > 0 and var s ? s : 900;
+        wheelDegrees.Value = Math.Clamp(wheel, DrivingControls.MinimumWheelRotation, DrivingControls.MaximumWheelRotation);
+        var game = steering is null ? wheel : (int)Math.Round(steering.Max(b => b.Saturation) * wheel);
+        gameDegrees.Value = Math.Clamp(game, DrivingControls.MinimumGameRotation, DrivingControls.MaximumWheelRotation);
+    }
 
     // What the dialog shows now (its "Bind with" list and status line), for --driving-dialog.
     public IEnumerable<string> Report() =>

@@ -267,6 +267,8 @@ internal sealed class MainViewModel : ObservableObject
     public string DrivingSummary => LauncherState.DrivingSummary();
     public int RumblePercent { get => Math.Clamp(s.RumblePercent, 100, 400); set => Set(s.RumblePercent, value, v => s.RumblePercent = v); }
     public int RumbleEngine { get => Math.Clamp(s.RumbleEngine, 0, 100); set => Set(s.RumbleEngine, value, v => s.RumbleEngine = v); }
+    public int FfbWeight { get => Math.Clamp(s.FfbWeight, 0, 200); set => Set(s.FfbWeight, value, v => s.FfbWeight = v); }
+    public int FfbEffects { get => Math.Clamp(s.FfbEffects, 0, 200); set => Set(s.FfbEffects, value, v => s.FfbEffects = v); }
     public int RumbleBraking { get => Math.Clamp(s.RumbleBraking, 0, 100); set => Set(s.RumbleBraking, value, v => s.RumbleBraking = v); }
     public bool LevelHorizon { get => s.LevelHorizon; set => Set(s.LevelHorizon, value, v => s.LevelHorizon = v); }
     public Shortcut RecenterKey { get => new(s.RecenterKey, s.RecenterMods); set { (s.RecenterKey, s.RecenterMods) = (value.Key, value.Mods); RaiseKeys(); } }
@@ -368,8 +370,8 @@ internal sealed class MainViewModel : ObservableObject
     public List<Choice> GearboxChoices { get; } = LauncherSettings.Gearboxes.Select(g => new Choice(g.Value, g.Label)).ToList();
     public Choice Gearbox
     {
-        get => GearboxChoices.FirstOrDefault(c => c.Id == s.DirectStartGearbox) ?? GearboxChoices[0];
-        set => Set(s.DirectStartGearbox, value?.Id ?? "", v => s.DirectStartGearbox = v);
+        get => GearboxChoices.FirstOrDefault(c => c.Id == s.Gearbox) ?? GearboxChoices[0];
+        set => Set(s.Gearbox, value?.Id ?? "", v => s.Gearbox = v);
     }
     public List<Choice> Disciplines { get; private set; } = [];
     public List<Choice> Countries { get; private set; } = [];

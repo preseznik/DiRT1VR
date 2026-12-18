@@ -42,7 +42,7 @@ internal sealed class DrivingWindow : LauncherWindow
 
     public DrivingWindow(DrivingControls current)
     {
-        controls = new DrivingControls { Enabled = current.Enabled, Bindings = [.. current.Bindings] };
+        controls = new DrivingControls { Enabled = current.Enabled, WheelRotation = current.WheelRotation, Bindings = [.. current.Bindings] };
         Title = "Driving controls";
         SizeToContent = SizeToContent.WidthAndHeight;
         ResizeMode = ResizeMode.NoResize;
@@ -107,6 +107,7 @@ internal sealed class DrivingWindow : LauncherWindow
         columns.Children.Add(liveRule);
         columns.Children.Add(liveBody);
         body.Children.Add(columns);
+        body.Children.Add(ExtrasRow());
         body.Children.Add(status);
 
         var wizardButton = new Button { Content = "Set up with the wizard" };
@@ -151,6 +152,99 @@ internal sealed class DrivingWindow : LauncherWindow
     }
 
     public DrivingControls Result => controls;
+
+    // Wheel rotation (the steering saturation from your wheel's rotation and the one wanted in DiRT)
+    // and named sets of bindings, as the sibling mods.
+    private readonly TextBox wheelDegrees = new() { Width = 60, Margin = new Thickness(6, 0, 4, 0) };
+    private readonly TextBox gameDegrees = new() { Width = 60, Margin = new Thickness(6, 0, 4, 0) };
+    private readonly ComboBox sets = new() { MinWidth = 180, Margin = new Thickness(6, 0, 6, 0) };
+
+    private StackPanel ExtrasRow()
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var rotation = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        System.Windows.Automation.AutomationProperties.SetName(wheelDegrees, "Your wheel's rotation in degrees");
+        System.Windows.Automation.AutomationProperties.SetName(gameDegrees, "Steering rotation in DiRT in degrees");
+        var apply = new Button { Content = "Apply rotation", Margin = new Thickness(8, 0, 0, 0),
+            ToolTip = "Sets Steer Left and Steer Right's saturation so DiRT reaches full lock at the rotation you want. Use your wheel's rotation as set in its software (Fanatec: the SEN value)." };
+        rotation.Children.Add(new TextBlock { Text = "Wheel rotation: your wheel", VerticalAlignment = VerticalAlignment.Center });
+        rotation.Children.Add(wheelDegrees);
+        rotation.Children.Add(new TextBlock { Text = "°, in DiRT", VerticalAlignment = VerticalAlignment.Center });
+        rotation.Children.Add(gameDegrees);
+        rotation.Children.Add(new TextBlock { Text = "°", VerticalAlignment = VerticalAlignment.Center });
+        rotation.Children.Add(apply);
+        panel.Children.Add(rotation);
+        apply.Click += (_, _) =>
+        {
+            Stop();
+            try
+            {
+                if (!int.TryParse(wheelDegrees.Text, out var wheel) || !int.TryParse(gameDegrees.Text, out var game)) throw new IOException("Type both rotations in degrees.");
+                controls.ApplyWheelRotation(wheel, game);
+                ShowBindings($"Steering reaches full lock at {game}° of your {wheel}° wheel (saturation {(decimal)game / wheel:P0}).");
+            }
+            catch (IOException error) { ShowBindings(error.Message); }
+        };
+
+        var setRow = new StackPanel { Orientation = Orientation.Horizontal };
+        System.Windows.Automation.AutomationProperties.SetName(sets, "Saved sets");
+        var load = new Button { Content = "Load" };
+        var saveAs = new Button { Content = "Save as…", Margin = new Thickness(6, 0, 0, 0) };
+        var delete = new Button { Content = "Delete", Margin = new Thickness(6, 0, 0, 0) };
+        setRow.Children.Add(new TextBlock { Text = "Saved sets", VerticalAlignment = VerticalAlignment.Center });
+        setRow.Children.Add(sets);
+        setRow.Children.Add(load);
+        setRow.Children.Add(saveAs);
+        setRow.Children.Add(delete);
+        panel.Children.Add(setRow);
+        load.Click += (_, _) =>
+        {
+            Stop();
+            if (sets.SelectedItem is not string name || DrivingControls.LoadSet(name) is not { } set) return;
+            controls.Bindings = [.. set.Bindings];
+            controls.WheelRotation = set.WheelRotation;
+            enabled.IsChecked = set.Enabled || set.Bindings.Count > 0;
+            ShowRotation();
+            ShowBindings($"\"{name}\" loaded. Save keeps it for the next launch.");
+        };
+        saveAs.Click += (_, _) =>
+        {
+            Stop();
+            if (Ask.Text(this, "A name for these driving controls", sets.SelectedItem as string ?? "") is not { } name) return;
+            try
+            {
+                controls.Enabled = enabled.IsChecked == true;
+                controls.SaveSet(name);
+                FillSets(name);
+                ShowBindings($"Saved as \"{name}\".");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowBindings(error.Message); }
+        };
+        delete.Click += (_, _) =>
+        {
+            if (sets.SelectedItem is not string name || !Ask.Show(this, $"Delete the saved set \"{name}\"?", "Delete", "Keep")) return;
+            try { DrivingControls.DeleteSet(name); FillSets(null); ShowBindings($"\"{name}\" deleted."); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowBindings(error.Message); }
+        };
+        FillSets(null);
+        ShowRotation();
+        return panel;
+    }
+
+    private void FillSets(string? select)
+    {
+        sets.Items.Clear();
+        foreach (var name in DrivingControls.SetNames()) sets.Items.Add(name);
+        sets.SelectedItem = select ?? (sets.Items.Count > 0 ? sets.Items[0] : null);
+    }
+
+    private void ShowRotation()
+    {
+        var steering = controls.SteeringWheel();
+        var wheel = controls.WheelRotation > 0 ? controls.WheelRotation : DrivingControls.SuggestedWheelRotation(steering?[0].Device) is > 0 and var s ? s : 900;
+        wheelDegrees.Text = wheel.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        gameDegrees.Text = (steering is null ? wheel : (int)Math.Round(steering.Max(b => b.Saturation) * wheel)).ToString(System.Globalization.CultureInfo.CurrentCulture);
+    }
 
     private sealed record DeviceChoice(DrivingInput.Device? Device)
     {

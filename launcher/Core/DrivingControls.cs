@@ -33,6 +33,10 @@ internal sealed class DrivingControls
 {
     public bool Enabled { get; set; }
     public List<DrivingBinding> Bindings { get; set; } = [];
+    // The steering wheel's own rotation lock to lock, as set in its software; 0 until set with Wheel
+    // rotation. Only used to show and apply the steering saturation (as DIRT3VR and DiRT2VR).
+    public int WheelRotation { get; set; }
+    public const int MinimumWheelRotation = 180, MaximumWheelRotation = 2520, MinimumGameRotation = 90;
 
     // DiRT 1's driving actions (actionMapPreset0.xml). It has no clutch or H-pattern gears.
     public static readonly string[] Actions = ["Steer Left", "Steer Right", "Accelerate", "Brake", "Hand Brake", "Gear Up", "Gear Down",
@@ -95,6 +99,78 @@ internal sealed class DrivingControls
                 problems.Add($"{device.First().Device}: left and right steering use the same direction. Bind steering again.");
         }
         return problems;
+    }
+
+    // ---- Wheel rotation
+
+    // The steering bindings on a wheel (an axis of a DirectInput device), when both directions are bound to one.
+    public List<DrivingBinding>? SteeringWheel()
+    {
+        var steering = Bindings.Where(b => b.Action is "Steer Left" or "Steer Right" && !b.Keyboard && b.DeviceType != "xinput_pad" && DirectAxes.Contains(b.Input)).ToList();
+        var wheels = steering.GroupBy(b => b.DeviceId, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() == 2).ToList();
+        return wheels.Count == 1 ? [.. wheels[0]] : null;
+    }
+
+    // The hardware maximum of wheels with a fixed range, from the DirectInput product name; 0 when
+    // the rotation depends on the wheel's own settings (DiRT2VR's list).
+    public static int SuggestedWheelRotation(string? device)
+    {
+        var name = (device ?? "").ToUpperInvariant();
+        if (name.Contains("LOGITECH") && name.Contains("G PRO")) return 1080;
+        if (new[] { "G25", "G27", "G29", "G920", "G923", "DRIVING FORCE GT" }.Any(name.Contains)) return 900;
+        if (name.Contains("THRUSTMASTER") || name.StartsWith('T'))
+        {
+            if (new[] { "T248", "T128", "TMX", "TX RACING", "TX GIP" }.Any(name.Contains)) return 900;
+            if (new[] { "T300", "T150", "T500", "T-GT", "TS-PC", "TS-XW" }.Any(name.Contains)) return 1080;
+        }
+        return 0;
+    }
+
+    // The game reaches full steering lock at the steering bindings' saturation, a share of each half
+    // of the wheel's travel, so full lock at gameRotation needs saturation = gameRotation / wheelRotation.
+    // The game rotation now, from the bindings (0 without a wheel).
+    public int GameRotation() => SteeringWheel() is { } s && WheelRotation > 0 ? (int)Math.Round(s.Max(b => b.Saturation) * WheelRotation) : 0;
+
+    public void ApplyWheelRotation(int wheelRotation, int gameRotation)
+    {
+        var steering = SteeringWheel() ?? throw new IOException("Bind Steer Left and Steer Right to your wheel first.");
+        if (wheelRotation is < MinimumWheelRotation or > MaximumWheelRotation)
+            throw new IOException($"Your wheel's rotation must be {MinimumWheelRotation}-{MaximumWheelRotation}°.");
+        if (gameRotation > wheelRotation) throw new IOException("DiRT's rotation can't be more than your wheel's rotation.");
+        var saturation = Math.Round((decimal)gameRotation / wheelRotation, 2);
+        if (gameRotation < MinimumGameRotation || saturation < .1m)
+            throw new IOException($"DiRT's rotation must be at least {MinimumGameRotation}° and a tenth of your wheel's rotation.");
+        if (steering.Any(b => b.DeadZone >= saturation)) throw new IOException($"Lower the steering dead zone below {saturation:P0} first.");
+        foreach (var binding in steering) Assign(binding with { Saturation = saturation });
+        WheelRotation = wheelRotation;
+    }
+
+    // ---- Named sets: saved copies of the bindings (%LOCALAPPDATA%\DiRT1VR\driving-sets\<name>.json)
+
+    public static string SetsFolder => Path.Combine(Path.GetDirectoryName(PathName)!, "driving-sets");
+    private static string SetPath(string name) => Path.Combine(SetsFolder, name + ".json");
+
+    public static string? SetNameProblem(string name) =>
+        name.Trim().Length is 0 or > 60 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.Trim() != name || name.EndsWith('.')
+            ? "A set's name: up to 60 characters, none of \\ / : * ? \" < > |, not ending in a dot." : null;
+
+    public static List<string> SetNames() =>
+        Directory.Exists(SetsFolder) ? Directory.GetFiles(SetsFolder, "*.json").Select(f => Path.GetFileNameWithoutExtension(f)!).Order(StringComparer.CurrentCultureIgnoreCase).ToList() : [];
+
+    public void SaveSet(string name)
+    {
+        if (SetNameProblem(name) is { } problem) throw new IOException(problem);
+        Directory.CreateDirectory(SetsFolder);
+        var temporary = SetPath(name) + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(new DrivingControls { Enabled = Enabled, WheelRotation = WheelRotation, Bindings = [.. Bindings] }, Json));
+        File.Move(temporary, SetPath(name), true);
+    }
+
+    public static DrivingControls? LoadSet(string name) => SetNameProblem(name) is null && File.Exists(SetPath(name)) ? Load(SetPath(name)) : null;
+
+    public static void DeleteSet(string name)
+    {
+        if (SetNameProblem(name) is null) File.Delete(SetPath(name));
     }
 
     public static List<DrivingBinding> XboxPreset()

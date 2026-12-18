@@ -94,8 +94,10 @@ internal sealed class LauncherSettings
         {
             environment["DIRT1VR_DIRECT_START"] = DirectStartEvent + "|" + Number(Math.Clamp(DirectStartLaps, 1, 5));
             if (DirectStartDifficulty is >= 1 and <= 5) environment["DIRT1VR_DIRECT_DIFFICULTY"] = Number(DirectStartDifficulty);
-            if (DirectStartGearbox is "auto" or "manual") environment["DIRT1VR_DIRECT_GEARBOX"] = DirectStartGearbox;
         }
+        if (Gearbox is "auto" or "manual") environment["DIRT1VR_GEARBOX"] = Gearbox;
+        environment["DIRT1VR_FFB_WEIGHT"] = Number(Math.Clamp(FfbWeight, 0, 200));
+        environment["DIRT1VR_FFB_EFFECTS"] = Number(Math.Clamp(FfbEffects, 0, 200));
         foreach (var (name, value) in VrApiLayers.Environment(DisabledLayers)) environment[name] = value;
         if (!string.IsNullOrEmpty(RecenterDevice) && RecenterButton is >= 1 and <= 32)
             environment["DIRT1VR_RECENTER_BUTTON"] = $"{RecenterDevice}|{Number(RecenterButton)}";
@@ -109,8 +111,12 @@ internal sealed class LauncherSettings
     public string DirectStartEvent { get; set; } = "";
     public int DirectStartLaps { get; set; } = 3;
     public int DirectStartDifficulty { get; set; } // 1 Rookie .. 5 Pro (DiRT's database ids); 0: DiRT's own
-    public string DirectStartGearbox { get; set; } = ""; // "auto", "manual"; "": the profile's
-    // The direct start's choices: (value, label), the first being DiRT's own.
+    // The gearbox for every race (DiRT 1: automatic or manual), "": the profile's own.
+    public string Gearbox { get; set; } = "";
+    // Force feedback wheel: weight (steering forces, friction) and vibration (effects), percent of the game's (0..200).
+    public int FfbWeight { get; set; } = 100;
+    public int FfbEffects { get; set; } = 100;
+    // The direct start's choices (and the gearbox's): (value, label), the first being DiRT's own.
     public static readonly (int Value, string Label)[] Difficulties =
         [(0, "DiRT's own"), (1, "Rookie"), (2, "Clubman"), (3, "Amateur"), (4, "Pro-Am"), (5, "Pro")];
     public static readonly (string Value, string Label)[] Gearboxes = [("", "Your profile's"), ("auto", "Automatic"), ("manual", "Manual")];
@@ -143,6 +149,9 @@ internal sealed class LauncherSettings
         FovPercent = from.FovPercent;
         RumblePercent = from.RumblePercent;
         RumbleEngine = from.RumbleEngine;
+        Gearbox = from.Gearbox;
+        FfbWeight = from.FfbWeight;
+        FfbEffects = from.FfbEffects;
         RumbleBraking = from.RumbleBraking;
         HudDistanceCm = from.HudDistanceCm;
         HudWidthCm = from.HudWidthCm;
