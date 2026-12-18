@@ -26,6 +26,7 @@ internal sealed class MainForm : Form
     private readonly ValueSlider hudWidth = new(10, 1000, 10, "cm");
     private readonly ValueSlider hudHeight = new(-100, 100, 1, "cm");
     private readonly CheckBox skipIntro = new() { Text = "Skip the intro movie", AutoSize = true };
+    private readonly CheckBox backgroundPlay = new() { Text = "Keep running behind other windows", AutoSize = true };
     private readonly CheckBox detailAllAround = new() { Text = "Trackside detail all around (where you look, not only ahead)", AutoSize = true };
     private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
     private readonly CheckBox steadyCockpit = new() { Text = "Steady cockpit camera (no head bob, lean or shake from the game)", AutoSize = true };
@@ -193,6 +194,7 @@ internal sealed class MainForm : Form
         Span(view, stereoOutside, "Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you.");
         Span(view, detailAllAround, "Buildings, trees, tyre walls and crowds stay in place when you look to the side or back. DiRT itself only keeps what is ahead of the car. Off: the game's choice (slightly less to draw).");
         Span(view, skipIntro, "The game starts at its title screen. No game file is changed; the credits still play.");
+        Span(view, backgroundPlay, "DiRT keeps racing when another window is in front (a VR dashboard, a chat app, this launcher): no pause, and wheels keep their input and force feedback and the sound plays on. The keyboard only drives DiRT while it is in front. Off: DiRT pauses (in VR it keeps drawing).");
         Span(view, largeAddressAware, "4 GB of address space for DiRT in VR instead of 2 GB. DiRT.exe is put back after play.");
         Span(view, fpsDisplay, "Frame rate and frame times in the headset from the start. Ctrl+F switches it in the game.");
         Span(view, fpsFixed, "On: up and to the left of where you sit, like the HUD; look at it when you want it. Off: it stays in the corner of your view wherever you look. The in-game panel (Tab) changes it too.");
@@ -735,6 +737,7 @@ internal sealed class MainForm : Form
         startView.SelectedIndex = settings.StartView == "dashboard" ? 0 : 1;
         largeAddressAware.Checked = settings.LargeAddressAware;
         skipIntro.Checked = settings.SkipIntro;
+        backgroundPlay.Checked = settings.BackgroundPlay;
         detailAllAround.Checked = settings.DetailAllAround;
         ShowDirectStart();
         ShowGameProfiles(null);
@@ -811,6 +814,7 @@ internal sealed class MainForm : Form
         settings.StartView = startView.SelectedIndex == 0 ? "dashboard" : "head-cam";
         settings.LargeAddressAware = largeAddressAware.Checked;
         settings.SkipIntro = skipIntro.Checked;
+        settings.BackgroundPlay = backgroundPlay.Checked;
         settings.DetailAllAround = detailAllAround.Checked;
         CollectDirectStart();
         settings.SteadyCockpit = steadyCockpit.Checked;

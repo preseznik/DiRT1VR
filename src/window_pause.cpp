@@ -9,7 +9,8 @@
 // flag at +0x221). While it is set, the render thread sits in a GetMessage loop (0x8D7980), so no
 // frame reaches the headset; in xr-sim runs the game stopped presenting a few seconds after start
 // and never resumed. In VR a pause request is logged and refused. On the monitor it is refused
-// while the direct start walks the menus (its keys would wait for a paused game).
+// while the direct start walks the menus (its keys would wait for a paused game), and with
+// background play (DIRT1VR_BACKGROUND_PLAY=1, background_play.cpp) always.
 namespace dirt1vr::direct_start { bool Walking() noexcept; bool Requested() noexcept; }
 namespace dirt1vr::window_pause {
 namespace {
@@ -20,12 +21,13 @@ constexpr build::Site kSetPaused[build::Count] = {
 using SetPausedFn = void(__fastcall*)(void* window, void* edx, uint32_t paused);
 SetPausedFn realSetPaused{};
 unsigned refused = 0;
+bool background = false;
 
 void __fastcall HookSetPaused(void* window, void*, uint32_t paused) {
-    if((paused & 0xFF) && (GetConfig().vr || direct_start::Walking())) {
+    if((paused & 0xFF) && (GetConfig().vr || background || direct_start::Walking())) {
         if(++refused <= 5)
             Log("window: the game asked to pause (window move/size, from %08x); %s keeps it running",
-                unsigned(uintptr_t(_ReturnAddress())), GetConfig().vr ? "VR" : "the direct start");
+                unsigned(uintptr_t(_ReturnAddress())), GetConfig().vr ? "VR" : background ? "background play" : "the direct start");
         paused = 0;
     }
     realSetPaused(window, nullptr, paused);
@@ -35,7 +37,9 @@ void __fastcall HookSetPaused(void* window, void*, uint32_t paused) {
 
 void Install() noexcept {
     const build::Site* site = ForBuild(kSetPaused);
-    if((!GetConfig().vr && !direct_start::Requested()) || !site) return;
+    wchar_t value[4]{};
+    background = GetEnvironmentVariableW(L"DIRT1VR_BACKGROUND_PLAY", value, 4) == 1 && value[0] == L'1';
+    if((!GetConfig().vr && !background && !direct_start::Requested()) || !site) return;
     MH_STATUS status = build::Matches(*site) ? MH_CreateHook(reinterpret_cast<void*>(site->at), reinterpret_cast<void*>(&HookSetPaused),
                                                              reinterpret_cast<void**>(&realSetPaused))
                                              : MH_ERROR_UNSUPPORTED_FUNCTION;

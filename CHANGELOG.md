@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.10
+
+- **Keep running behind other windows** (on by default, next to Skip the intro movie): DiRT keeps
+  racing while another window is in front: it no longer pauses on the monitor, wheels and other
+  DirectInput controllers keep their input and force feedback, and the sound plays on. The keyboard
+  and mouse still only reach DiRT while it is in front. Off: DiRT's own behaviour (it pauses; in VR
+  it keeps drawing, as before). Xbox controllers and their rumble worked in the background already.
+
 ## 0.2.9
 
 - Force feedback wheels: **Wheel weight** (the steering forces and friction) and **Wheel

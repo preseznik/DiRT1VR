@@ -218,6 +218,7 @@ internal sealed class MainViewModel : ObservableObject
     }
     public bool SteadyCockpit { get => s.SteadyCockpit; set => Set(s.SteadyCockpit, value, v => s.SteadyCockpit = v); }
     public bool StereoOutside { get => s.StereoOutside; set => Set(s.StereoOutside, value, v => s.StereoOutside = v); }
+    public bool BackgroundPlay { get => s.BackgroundPlay; set => Set(s.BackgroundPlay, value, v => s.BackgroundPlay = v); }
     public bool SkipIntro { get => s.SkipIntro; set => Set(s.SkipIntro, value, v => s.SkipIntro = v); }
     public bool DetailAllAround { get => s.DetailAllAround; set => Set(s.DetailAllAround, value, v => s.DetailAllAround = v); }
     public bool LargeAddressAware { get => s.LargeAddressAware; set => Set(s.LargeAddressAware, value, v => s.LargeAddressAware = v); }

@@ -84,6 +84,7 @@ internal sealed class LauncherSettings
         var hidden = HudParts.Where(p => HudHidden.Contains(p.Id)).Select(p => p.Id).ToList();
         if (hidden.Count > 0) environment["DIRT1VR_HUD_HIDE"] = string.Join(",", hidden);
         environment["DIRT1VR_SKIP_INTRO"] = SkipIntro ? "1" : "0";
+        environment["DIRT1VR_BACKGROUND_PLAY"] = BackgroundPlay ? "1" : "0";
         environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
@@ -104,6 +105,7 @@ internal sealed class LauncherSettings
         return environment;
     }
     public bool LargeAddressAware { get; set; } = true;
+    public bool BackgroundPlay { get; set; } = true; // keeps racing behind other windows (background_play.cpp)
     public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
     public bool DetailAllAround { get; set; } = true; // VR: trackside objects chosen for where the head looks, not the game's forward view
     // Direct start: the mod sets this Rally World single race up in DiRT and starts it (discipline|country|track|class|car).
@@ -181,6 +183,7 @@ internal sealed class LauncherSettings
         RecenterButton = from.RecenterButton;
         LargeAddressAware = from.LargeAddressAware;
         SkipIntro = from.SkipIntro;
+        BackgroundPlay = from.BackgroundPlay;
         DetailAllAround = from.DetailAllAround;
     }
 

@@ -210,6 +210,8 @@
                                               ToolTip="Buildings, trees, tyre walls and crowds stay in place when you look to the side or back. DiRT itself only keeps what is ahead of the car. Off: the game&apos;s choice (slightly less to draw)." />
                                     <CheckBox Content="Skip the intro movie" IsChecked="{Binding SkipIntro}"
                                               ToolTip="The game starts at its title screen. No game file is changed; the credits still play." />
+                                    <CheckBox Content="Keep running behind other windows" IsChecked="{Binding BackgroundPlay}"
+                                              ToolTip="DiRT keeps racing when another window is in front (a VR dashboard, a chat app, this launcher): no pause, and wheels keep their input and force feedback and the sound plays on. The keyboard only drives DiRT while it is in front. Off: DiRT pauses (in VR it keeps drawing)." />
                                     <CheckBox Content="Large Address Aware in VR (4 GB; DiRT.exe is put back after play)" IsChecked="{Binding LargeAddressAware}"
                                               ToolTip="4 GB of address space for DiRT in VR instead of 2 GB. DiRT.exe is put back after play." />
                                     <CheckBox Content="Frame rate display in the headset (Ctrl+F in the game)" IsChecked="{Binding FpsDisplay}"

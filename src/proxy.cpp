@@ -27,6 +27,7 @@ namespace dirt1vr::osd_parts { void Install() noexcept; }
 namespace dirt1vr::pad_rumble { void Install() noexcept; }
 namespace dirt1vr::ffb_scale { void Install() noexcept; }
 namespace dirt1vr::gearbox { void Install() noexcept; }
+namespace dirt1vr::background_play { void Install() noexcept; }
 
 static HMODULE RealModule() {
     // Resolved by absolute path only, never from the game folder, outside the loader lock.
@@ -144,6 +145,7 @@ static void OnGameCodeReady() {
     pad_rumble::Install();
     ffb_scale::Install();
     gearbox::Install();
+    background_play::Install();
     eye_resolution::Install();
     stereo::Install();
     LogFlush();
