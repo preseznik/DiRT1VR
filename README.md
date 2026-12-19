@@ -178,8 +178,8 @@ for one start.
   uses the same file. Move it out while you play in VR; the launcher never overwrites it.
 - **"This DiRT.exe is not a build DiRT 1 VR knows" / "older than" / "with StarForce".** VR needs DiRT 1.2.0.0
   as patch 1.22 leaves it (the SHA-256 above), unmodified. A 1.0 or 1.1 `DiRT.exe` (the original disc release)
-  is brought there by Codemasters' patches 1.2, 1.21 and then 1.22. Patch 1.21 alone also says 1.2.0.0, but is
-  still wrapped in StarForce: install 1.22 on top. No-CD or otherwise modified executables are not supported. Launch still starts other builds without VR.
+  is brought there by Codemasters' patches 1.2, 1.21 and then 1.22. Patches 1.2 and 1.21 also say 1.2.0.0, but are
+  still wrapped in StarForce: install 1.21 and 1.22 on top. No-CD or otherwise modified executables are not supported. Launch still starts other builds without VR.
 - **The game crashed or the PC lost power during a session.** Open the launcher and click
   **Restore original files** (launching again also does it). It puts back `DiRT.exe`, takes out
   `d3d9.dll` and restores the game's resolution setting.

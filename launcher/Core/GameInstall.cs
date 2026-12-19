@@ -173,7 +173,7 @@ internal static class GameInstall
 
     // Why an unknown DiRT.exe gets no VR, and what to do about it. Release 1.0 and patch 1.1 builds
     // (FileVersion 1.0.x / 1.1.x, StarForce-protected or not) are older than the one the renderer
-    // knows: Codemasters' patches bring them to 1.2.0.0. Patch 1.21 leaves a 1.2.0.0 still wrapped in
+    // knows: Codemasters' patches bring them to 1.2.0.0. Patches 1.2 and 1.21 leave a 1.2.0.0 still wrapped in
     // StarForce (.sforce3 sections); patch 1.22, on top of it, gives the unprotected build VR knows.
     public static string UnknownBuildText(string folder)
     {
@@ -183,7 +183,7 @@ internal static class GameInstall
             return $"This DiRT.exe is version {version}, older than the one DiRT 1 VR needs (1.2.0.0, patch 1.22). " +
                    "Install Codemasters' DiRT patches 1.2, 1.21 and then 1.22 to play in VR. Launch works without VR.";
         if (parsed == new Version(1, 2, 0, 0) && HasStarForce(folder))
-            return "This DiRT.exe is 1.2.0.0 with StarForce (patch 1.21). Install Codemasters' DiRT patch 1.22 on top: " +
+            return "This DiRT.exe is 1.2.0.0 with StarForce (patch 1.2 or 1.21). Install Codemasters' DiRT patches 1.21 and then 1.22 on top: " +
                    "it removes StarForce and gives the build DiRT 1 VR needs. Launch works without VR.";
         return $"This DiRT.exe{(version is null ? "" : $" (version {version})")} is not a build DiRT 1 VR knows. " +
                "It needs version 1.2.0.0 (patch 1.22), unmodified. Launch works without VR.";
