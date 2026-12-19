@@ -16,7 +16,7 @@ internal static class HelpText
         "  Ctrl+F         frame rate display in the headset\r\n" +
         "  Ctrl+F12       3D screenshot (both eyes, Pictures\\DiRT 1 VR)\r\n" +
         "  F9             the race in 3D or on the flat screen\r\n" +
-        "  P              Photo Mode in a paused race (or the controller's right-stick click): a free camera; P or A saves\r\n" +
+        "  P              Photo Mode in a paused race (or its pause menu row, or the right-stick click): a free camera; P or A saves\r\n" +
         "                 a photo, Esc or B goes back to the pause menu, H or View hides the panel\r\n" +
         "  N              in Photo Mode: DLSS 5 on the photo (on the monitor, with a runtime under Drive -> DLSS 5)\r\n" +
         "  F8             in a race on the monitor: the DLSS 5 while-driving panel (when While driving is on)\r\n\r\n" +

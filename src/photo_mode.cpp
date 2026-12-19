@@ -86,6 +86,7 @@ ULONG_PTR gdiplusToken = 0;
 // Input edges and auto-repeat
 bool keyWas[256]{};
 WORD padWas = 0;
+std::atomic<bool> menuEnter{}; // the pause menu's Photo Mode row
 struct Repeat {
     bool held{};
     ULONGLONG next{};
@@ -363,6 +364,13 @@ void Update(const float* headPose) {
     else ReleaseMouse();
     if((mx || my) && lastController) { lastController = false; Touch(); }
     float yaw = mx * 0.003f + Stick(pad.sThumbRX) * 2.5f * dt;
+#ifdef DIRT1VR_TEST_HOOKS
+    static const float spin = [] {
+        char v[16]{};
+        return GetEnvironmentVariableA("DIRT1VR_TEST_PHOTO_SPIN", v, 16) ? float(atof(v)) : 0.0f;
+    }();
+    yaw += spin * kPi / 180 * dt; // degrees a second, for the tests (looking around)
+#endif
     float pitch = -my * 0.003f + Stick(pad.sThumbRY) * 1.5f * dt;
     if(vr) pitch = 0;
     if(slow) yaw *= 0.5f, pitch *= 0.5f;
@@ -436,6 +444,7 @@ void Update(const float* headPose) {
 } // namespace
 
 bool Requested() noexcept { return requested; }
+void EnterFromMenu() noexcept { menuEnter = true; }
 bool Hooks() noexcept { return requested || neural::LiveRequested(); }
 
 void Install() noexcept {
@@ -466,24 +475,43 @@ bool Frame(float (&world)[16], float& fov, const float* headPose) noexcept {
     if(active && tick - lastFrameTick > 1000) End("the race was not drawn");
     lastFrameTick = tick;
     if(!active) {
-        // Enter: P (game window in front) or the right-stick click, while the race stands still.
-        const bool key = GameWindowInFront() && Down('P');
+        // Enter: P (game window in front) or the right-stick click, while the race stands still. A
+        // press while the race still runs (the pause menu is on its way) waits 1.5 s for it to stop.
+        const bool p = Down('P'), front = GameWindowInFront() != nullptr;
+        const bool key = front && p;
+        if(p && !front && !keyWas['P']) {
+            static unsigned told = 0;
+            if(++told <= 5) Log("photo mode: P while another window is in front (DiRT's window takes the keys; click it first)");
+        }
         XINPUT_GAMEPAD pad{};
         input::ReadPads(pad);
         const bool stick = (pad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) != 0;
-        const bool enter = (key && !keyWas['P']) || (stick && !(padWas & XINPUT_GAMEPAD_RIGHT_THUMB));
-        keyWas['P'] = key;
+        const bool menu = menuEnter.exchange(false);
+        const char* source = menu ? "the pause menu" : key && !keyWas['P'] ? "P" : stick && !(padWas & XINPUT_GAMEPAD_RIGHT_THUMB) ? "the right stick" : nullptr;
+        keyWas['P'] = p;
         padWas = pad.wButtons;
-        if(!enter) return false;
+        static ULONGLONG pendingUntil = 0;
+        static const char* pendingSource = nullptr;
+        static bool pendingStick = false;
+        if(source) {
+            pendingUntil = tick + 1500;
+            pendingSource = source;
+            pendingStick = stick && !menu && !key;
+        }
+        if(!pendingSource) return false;
         if(!race_clock::Paused()) {
+            if(tick < pendingUntil) return false;
             static unsigned told = 0;
-            if(++told <= 3) Log("photo mode: asked for while the race runs (pause the race first)");
+            if(++told <= 5) Log("photo mode: asked for (%s) while the race runs (pause the race first)", pendingSource);
+            pendingSource = nullptr;
             return false;
         }
-        lastController = stick;
+        Log("photo mode: asked for (%s)", pendingSource);
+        pendingSource = nullptr;
+        lastController = pendingStick;
         Begin(world, fov);
         // The key or button that opened it stays away from the game, and is no photo.
-        keyWas['P'] = key;
+        keyWas['P'] = p;
         return Active() && Frame(world, fov, headPose);
     }
     if(!race_clock::Paused() && race_clock::LastMoved() != 0 && tick - race_clock::LastMoved() < 200) {

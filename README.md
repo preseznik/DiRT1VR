@@ -79,8 +79,11 @@ uses are kept from the game only while the panel is open.
 
 ### Photo Mode
 
-Pause a race (Esc or Start), then press **P** or click the controller's **right stick**. The race
-stays frozen, the pause menu and HUD go away, and a free camera starts where the game's camera was.
+Pause a race (Esc or Start), then choose **Photo Mode** in the pause menu (the row under Return to
+Game), press **P** or click the controller's **right stick**. The race stays frozen, the pause menu
+and HUD go away, and a free camera starts where the game's camera was. Esc, B or Start bring the
+pause menu back. P works while DiRT's window is in front (click it if another window took the
+keyboard); the controller works either way.
 It works in VR (in 3D: you look around with the headset, and the camera moves where you look) and
 on the monitor. The panel lists every control; **H** or **View** hides it.
 

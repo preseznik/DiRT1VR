@@ -17,7 +17,7 @@
     <ApplicationIcon>assets\DiRT1VR.ico</ApplicationIcon>
     <!-- The manifest declares per-monitor DPI v2 for WPF; WinForms is told the same in code. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
-    <Version>0.2.16</Version>
+    <Version>0.2.17</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>

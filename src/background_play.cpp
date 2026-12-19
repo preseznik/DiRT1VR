@@ -6,6 +6,7 @@
 #include <dsound.h>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 
 // Background play (DIRT1VR_BACKGROUND_PLAY=1): DiRT keeps racing while another window is in front
 // (a VR dashboard, a chat app, the launcher).
@@ -141,9 +142,22 @@ DWORD WINAPI Watch(void*) {
         if(const HWND window = GetForegroundWindow()) GetWindowThreadProcessId(window, &process);
         const int now = process == GetCurrentProcessId();
         if(now != front) {
+            // The other window's program (for reports: keys go to it, not to DiRT).
+            char program[MAX_PATH] = "";
+            if(!now && process)
+                if(HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process)) {
+                    char path[MAX_PATH];
+                    DWORD size = MAX_PATH;
+                    if(QueryFullProcessImageNameA(h, 0, path, &size)) {
+                        const char* leaf = strrchr(path, '\\');
+                        snprintf(program, sizeof program, " (%s)", leaf ? leaf + 1 : path);
+                    }
+                    CloseHandle(h);
+                }
             if(front != -1)
-                Log("focus: %s", now ? "DiRT is in front again" : on ? "another window is in front; DiRT keeps running (background play)"
-                                                                       : "another window is in front");
+                Log("focus: %s%s", now ? "DiRT is in front again" : on ? "another window is in front; DiRT keeps running (background play)"
+                                                                         : "another window is in front",
+                    program);
             front = now;
         }
         Sleep(250);

@@ -24,6 +24,8 @@
 namespace dirt1vr::photo {
 
 bool Requested() noexcept;
+// The pause menu's Photo Mode row was chosen (pause_photo.cpp): it starts at the next frame drawn.
+void EnterFromMenu() noexcept;
 // Photo Mode or DLSS 5 while driving (neural.cpp): the monitor's camera and HUD hooks are wanted.
 bool Hooks() noexcept;
 // At game code ready (after the race clock): logs the controls.

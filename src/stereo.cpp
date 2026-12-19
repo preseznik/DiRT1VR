@@ -220,7 +220,11 @@ uint32_t __fastcall HookUpdateView(void* self, void*) {
     return realUpdateView(self, nullptr);
 }
 
+float flatPhotoFov = 0; // the field of view of a frame drawn flat from Photo Mode
+
 uint32_t __fastcall HookUpdateProjection(void* self, void*) {
+    // DiRT sets the camera's field of view again while it draws: Photo Mode's stays.
+    if(flatPhoto && self == camera) *reinterpret_cast<float*>(camera + kFov) = flatPhotoFov;
     const uint32_t result = realUpdateProjection(self, nullptr);
     if(flatPhoto && self == camera) HookUpdateView(camera, nullptr);
     if(eye >= 0 && !inShadows && self == camera) {
@@ -1201,6 +1205,7 @@ uint32_t FlatPhotoDraw(void* view, BYTE* node, const float (&world)[16], float f
     BYTE saved[kSavedEnd - kSavedBegin];
     memcpy(saved, camera + kSavedBegin, sizeof saved);
     memcpy(flatPhotoWorld, world, sizeof flatPhotoWorld);
+    flatPhotoFov = fov;
     memcpy(camera + kWorld, world, sizeof flatPhotoWorld);
     *reinterpret_cast<float*>(camera + kFov) = fov;
     flatPhoto = true;

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.17
+
+- **Photo Mode in the pause menu**: a Photo Mode row under Return to Game, chosen like the other
+  rows (keyboard, controller or wheel), in VR and on the monitor (only with Photo Mode on, **Drive →
+  Photos**). Back from Photo Mode is the pause menu again. The game's files are not changed: DiRT
+  reads changed copies of its pause menu layout and screen.
+- Photo Mode on the monitor: the field of view and zoom now change the picture (and the saved
+  photo); DiRT set its own field of view again while it drew.
+- Photo Mode: P pressed while the pause menu is still coming up now waits for it (up to 1.5 s)
+  instead of being dropped. The session log says when P was pressed while another window had the
+  keyboard, and the focus lines name the program in front.
+- Game file copies: DiRT asks a file's size before it reads it; the copies' own sizes are reported.
+
 ## 0.2.16
 
 **DLSS 5 on the monitor (experimental).** NVIDIA's DLSS 5 neural rendering from DiRT2VR, for
