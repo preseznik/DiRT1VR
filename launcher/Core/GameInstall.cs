@@ -11,7 +11,7 @@ internal static class GameInstall
     // Must match src/game_build.h (kKnownBuilds). Other builds run without VR.
     public static readonly IReadOnlyDictionary<string, string> KnownBuilds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        ["e10268f8233b90a9c162e097ffa81b272d49824487ec80ca6d0ba6fd3cb4e3c3"] = "1.2.0.0 (patch 1.21)",
+        ["e10268f8233b90a9c162e097ffa81b272d49824487ec80ca6d0ba6fd3cb4e3c3"] = "1.2.0.0 (patch 1.22)",
     };
 
     // The known builds with the Large Address Aware header bit set (a VR session sets it, Restore clears it).
@@ -147,6 +147,24 @@ internal static class GameInstall
         return parts.Length > 0 && parts.All(part => part.All(char.IsAsciiDigit)) ? string.Join('.', parts) : raw.Trim();
     }
 
+    // DiRT.exe has StarForce's ".sforce3" sections (the disc release and patch 1.21; patch 1.22 removed them).
+    public static bool HasStarForce(string folder)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(ExePath(folder));
+            if (bytes.Length < 0x40) return false;
+            var pe = BitConverter.ToInt32(bytes, 0x3C);
+            if (pe <= 0 || pe + 24 > bytes.Length) return false;
+            int count = BitConverter.ToUInt16(bytes, pe + 6), optional = BitConverter.ToUInt16(bytes, pe + 20);
+            var table = pe + 24 + optional;
+            for (var i = 0; i < count && table + 40 * i + 8 <= bytes.Length; i++)
+                if (System.Text.Encoding.ASCII.GetString(bytes, table + 40 * i, 8).TrimEnd('\0') == ".sforce3") return true;
+            return false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
     public static string? TryFileVersion(string folder)
     {
         try { return FileVersion(folder); }
@@ -155,17 +173,20 @@ internal static class GameInstall
 
     // Why an unknown DiRT.exe gets no VR, and what to do about it. Release 1.0 and patch 1.1 builds
     // (FileVersion 1.0.x / 1.1.x, StarForce-protected or not) are older than the one the renderer
-    // knows: Codemasters' patches bring them to 1.2.0.0.
+    // knows: Codemasters' patches bring them to 1.2.0.0. Patch 1.21 leaves a 1.2.0.0 still wrapped in
+    // StarForce (.sforce3 sections); patch 1.22, on top of it, gives the unprotected build VR knows.
     public static string UnknownBuildText(string folder)
     {
-        string? version = null;
-        try { version = FileVersion(folder); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        var older = version is not null && Version.TryParse(version, out var parsed) && parsed < new Version(1, 2);
-        if (older)
-            return $"This DiRT.exe is version {version}, older than the one DiRT 1 VR needs (1.2.0.0, patch 1.21). " +
-                   "Install Codemasters' DiRT patches 1.2 and then 1.21 to play in VR. Launch works without VR.";
+        var version = TryFileVersion(folder);
+        var parsed = version is not null && Version.TryParse(version, out var v) ? v : null;
+        if (parsed is not null && parsed < new Version(1, 2))
+            return $"This DiRT.exe is version {version}, older than the one DiRT 1 VR needs (1.2.0.0, patch 1.22). " +
+                   "Install Codemasters' DiRT patches 1.2, 1.21 and then 1.22 to play in VR. Launch works without VR.";
+        if (parsed == new Version(1, 2, 0, 0) && HasStarForce(folder))
+            return "This DiRT.exe is 1.2.0.0 with StarForce (patch 1.21). Install Codemasters' DiRT patch 1.22 on top: " +
+                   "it removes StarForce and gives the build DiRT 1 VR needs. Launch works without VR.";
         return $"This DiRT.exe{(version is null ? "" : $" (version {version})")} is not a build DiRT 1 VR knows. " +
-               "It needs version 1.2.0.0 (patch 1.21), unmodified. Launch works without VR.";
+               "It needs version 1.2.0.0 (patch 1.22), unmodified. Launch works without VR.";
     }
 
     public static bool IsRunning(string folder)

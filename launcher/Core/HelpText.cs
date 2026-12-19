@@ -5,7 +5,7 @@ internal static class HelpText
 {
     public const string Instructions =
         "Before you start\r\n" +
-        "  Choose the DiRT folder (with DiRT.exe, version 1.2.0.0 / patch 1.21) and the VR runtime, then click Launch VR.\r\n" +
+        "  Choose the DiRT folder (with DiRT.exe, version 1.2.0.0 / patch 1.22) and the VR runtime, then click Launch VR.\r\n" +
         "  The launcher puts the mod's d3d9.dll in the game folder for the session and takes it away again afterwards.\r\n\r\n" +
         "In the headset\r\n" +
         "  Menus, chase cameras and replays are on a flat screen ahead of you; in the cockpit the race is in 3D.\r\n\r\n" +

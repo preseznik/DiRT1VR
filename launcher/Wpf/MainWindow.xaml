@@ -88,7 +88,7 @@
                                         <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding Browse}" Margin="8,0,0,0" />
                                         <ComboBox IsEditable="True" ItemsSource="{Binding GameFolders}" Text="{Binding GameFolder, UpdateSourceTrigger=PropertyChanged}"
                                                   HorizontalAlignment="Stretch" AutomationProperties.Name="Game folder"
-                                                  ToolTip="The DiRT folder: the one with DiRT.exe (version 1.2.0.0, patch 1.21). The list has every install found (Steam libraries, installed programs, X:\Games)." />
+                                                  ToolTip="The DiRT folder: the one with DiRT.exe (version 1.2.0.0, patch 1.22). The list has every install found (Steam libraries, installed programs, X:\Games)." />
                                     </DockPanel>
                                     <TextBlock Text="{Binding BuildText}" Margin="0,8,0,0" />
                                 </StackPanel>

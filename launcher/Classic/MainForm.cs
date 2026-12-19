@@ -220,7 +220,7 @@ internal sealed class MainForm : Form
         game.Controls.Add(browse, 1, 0);
         game.Controls.Add(build, 0, 1);
         game.SetColumnSpan(build, 2);
-        Tip(folder, "The DiRT folder: the one with DiRT.exe (version 1.2.0.0, patch 1.21). The list has every install found (Steam libraries, installed programs, X:\\Games).");
+        Tip(folder, "The DiRT folder: the one with DiRT.exe (version 1.2.0.0, patch 1.22). The list has every install found (Steam libraries, installed programs, X:\\Games).");
 
         // VR runtime
         var runtimeTable = Table();

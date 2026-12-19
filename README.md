@@ -13,7 +13,7 @@ launcher puts the user's setting back after the session (see [Roadmap](#roadmap)
 ## Requirements
 
 - Windows 10/11 (64-bit) and a graphics card with Direct3D 12.
-- **DiRT 1.2.0.0** (patch 1.21), `DiRT.exe` SHA-256
+- **DiRT 1.2.0.0** without StarForce (patch 1.22), `DiRT.exe` SHA-256
   `e10268f8233b90a9c162e097ffa81b272d49824487ec80ca6d0ba6fd3cb4e3c3`. Other builds are refused for
   VR; **Launch** still starts them without VR.
 - A headset with a **32-bit OpenXR runtime that supports Direct3D 11**: Virtual Desktop (VDXR),
@@ -176,10 +176,10 @@ for one start.
   attach both when you report the problem. The newest 3 reports are kept.
 - **"Another d3d9.dll is in the game folder".** Another mod (ReShade, an FPS limiter, a wrapper)
   uses the same file. Move it out while you play in VR; the launcher never overwrites it.
-- **"This DiRT.exe is not a build DiRT 1 VR knows" / "older than the one DiRT 1 VR needs".** VR needs DiRT 1.2.0.0
-  with patch 1.21 (the SHA-256 above), unmodified. A 1.0 or 1.1 `DiRT.exe` (the original disc release, often
-  StarForce-protected) is brought there by Codemasters' patches 1.2 and then 1.21. No-CD or otherwise modified
-  executables are not supported. Launch still starts other builds without VR.
+- **"This DiRT.exe is not a build DiRT 1 VR knows" / "older than" / "with StarForce".** VR needs DiRT 1.2.0.0
+  as patch 1.22 leaves it (the SHA-256 above), unmodified. A 1.0 or 1.1 `DiRT.exe` (the original disc release)
+  is brought there by Codemasters' patches 1.2, 1.21 and then 1.22. Patch 1.21 alone also says 1.2.0.0, but is
+  still wrapped in StarForce: install 1.22 on top. No-CD or otherwise modified executables are not supported. Launch still starts other builds without VR.
 - **The game crashed or the PC lost power during a session.** Open the launcher and click
   **Restore original files** (launching again also does it). It puts back `DiRT.exe`, takes out
   `d3d9.dll` and restores the game's resolution setting.

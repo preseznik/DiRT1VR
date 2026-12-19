@@ -8,7 +8,8 @@
 namespace dirt1vr::build {
 
 enum Id : int {
-    // Colin McRae: DiRT, patch 1.21 (FileVersion 1.2.0.0, linked 2007-08-08). 8,573,440 bytes,
+    // Colin McRae: DiRT 1.2.0.0 as patch 1.22 leaves it, without StarForce (FileVersion 1.2.0.0, linked 2007-08-08;
+    // patch 1.21 gives the same version wrapped in StarForce, which this build table does not know). 8,573,440 bytes,
     // not packed, ImageBase 0x400000 without the dynamic-base flag (it loads at its preferred base),
     // not large address aware.
     Retail121,
@@ -22,7 +23,7 @@ struct KnownBuild {
 };
 
 inline constexpr KnownBuild kKnownBuilds[Count] = {
-    {"e10268f8233b90a9c162e097ffa81b272d49824487ec80ca6d0ba6fd3cb4e3c3", "1.2.0.0 (patch 1.21)",
+    {"e10268f8233b90a9c162e097ffa81b272d49824487ec80ca6d0ba6fd3cb4e3c3", "1.2.0.0 (patch 1.22)",
      "e4b66bd39e1a516674e885af7d459751bf87bd85e4f69c17e4ab65f67755aaed"},
 };
 
