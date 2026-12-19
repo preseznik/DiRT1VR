@@ -239,6 +239,39 @@ internal sealed class MainViewModel : ObservableObject
     public bool SteadyCockpit { get => s.SteadyCockpit; set => Set(s.SteadyCockpit, value, v => s.SteadyCockpit = v); }
     public bool StereoOutside { get => s.StereoOutside; set => Set(s.StereoOutside, value, v => s.StereoOutside = v); }
     public bool BackgroundPlay { get => s.BackgroundPlay; set => Set(s.BackgroundPlay, value, v => s.BackgroundPlay = v); }
+    // ---- Monitor video (MonitorVideo.cs)
+
+    private static readonly List<(MonitorVideo.Mode Size, List<int> Rates)> monitorModes = MonitorVideo.Modes();
+    public List<Choice> MonitorResolutionChoices { get; } =
+        [new("", "The game's setting"), .. monitorModes.Select(m => new Choice(m.Size.Id, $"{m.Size.Width} x {m.Size.Height}"))];
+    public string MonitorResolution
+    {
+        get => MonitorResolutionChoices.Any(c => c.Id == s.MonitorResolution) ? s.MonitorResolution : "";
+        set { if (Set(s.MonitorResolution, value ?? "", v => s.MonitorResolution = v)) Raise(nameof(MonitorRefreshChoices), nameof(MonitorRefresh)); }
+    }
+    public List<Choice> MonitorRefreshChoices =>
+        [new("0", "The game's setting"), .. (monitorModes.FirstOrDefault(m => m.Size.Id == s.MonitorResolution).Rates
+            ?? monitorModes.SelectMany(m => m.Rates).Distinct().OrderDescending().ToList()).Select(r => new Choice(r.ToString(System.Globalization.CultureInfo.InvariantCulture), $"{r} Hz"))];
+    public string MonitorRefresh
+    {
+        get => MonitorRefreshChoices.Any(c => c.Id == s.MonitorRefresh.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            ? s.MonitorRefresh.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0";
+        set => Set(MonitorRefresh, value ?? "0", v => s.MonitorRefresh = int.TryParse(v, out var hz) ? hz : 0);
+    }
+    public List<Choice> MonitorDisplayChoices { get; } = MonitorVideo.Displays.Select(d => new Choice(d.Id, d.Label)).ToList();
+    public string MonitorDisplay { get => s.MonitorDisplay ?? ""; set => Set(s.MonitorDisplay, value ?? "", v => s.MonitorDisplay = v); }
+    public List<Choice> MonitorVsyncChoices { get; } = MonitorVideo.Vsyncs.Select(d => new Choice(d.Id, d.Label)).ToList();
+    public string MonitorVsync { get => s.MonitorVsync ?? ""; set => Set(s.MonitorVsync, value ?? "", v => s.MonitorVsync = v); }
+    public List<Choice> MonitorMsaaChoices { get; } =
+        MonitorVideo.MsaaLevels.Select(m => new Choice(m.Level.ToString(System.Globalization.CultureInfo.InvariantCulture), m.Label)).ToList();
+    public string MonitorMsaa
+    {
+        get => (s.MonitorMsaa is 0 or 2 or 4 ? s.MonitorMsaa : -1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        set => Set(MonitorMsaa, value ?? "-1", v => s.MonitorMsaa = int.TryParse(v, out var level) ? level : -1);
+    }
+    public List<Choice> MonitorQualityChoices { get; } = MonitorVideo.Qualities.Select(d => new Choice(d.Id, d.Label)).ToList();
+    public string MonitorQuality { get => s.MonitorQuality ?? ""; set => Set(s.MonitorQuality, value ?? "", v => s.MonitorQuality = v); }
+
     public bool PhotoMode { get => s.PhotoMode; set => Set(s.PhotoMode, value, v => s.PhotoMode = v); }
     public bool PhotoJpeg { get => s.PhotoJpeg; set => Set(s.PhotoJpeg, value, v => s.PhotoJpeg = v); }
     public bool PhotoCross { get => s.PhotoCross; set => Set(s.PhotoCross, value, v => s.PhotoCross = v); }

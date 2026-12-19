@@ -2,6 +2,7 @@
 #include "photo_mode.h"
 #include "input_filter.h"
 #include "race_clock.h"
+#include "stereo.h"
 #include "neural.h"
 #include <dinput.h>
 #include <algorithm>
@@ -240,11 +241,18 @@ V3 WorldUp(const float* world) {
 void Begin(const float (&world)[16], float fov) {
     up = WorldUp(world);
     const bool resume = savedValid && savedMoved == race_clock::LastMoved();
+    // From a view in the car: the car's chase view (its body drawn), and the camera starts behind it.
+    float chasePosition[3], chaseForward[3];
+    const bool chase = stereo::ChaseStart(world, chasePosition, chaseForward);
     if(resume) {
         camera = saved;
     } else {
         camera.position = Row3(world, 3);
         camera.forward = Normal(Row3(world, 2) * -1);
+        if(chase) {
+            camera.position = {chasePosition[0], chasePosition[1], chasePosition[2]};
+            camera.forward = Normal(V3{chaseForward[0], chaseForward[1], chaseForward[2]});
+        }
         camera.roll = 0;
         camera.fov = fov;
         if(vr) { // level: the headset sets the pitch
@@ -260,12 +268,13 @@ void Begin(const float (&world)[16], float fov) {
     SetStatus(resume ? L"Back to your last shot." : L"");
     const V3 r = Row3(world, 1);
     Log("photo mode: on (%s; camera at %.2f, %.2f, %.2f, its up %.2f, %.2f, %.2f; world up %.0f, %.0f, %.0f; fov %.1f)",
-        resume ? "the last shot of this pause" : "the game's view", camera.position.x, camera.position.y, camera.position.z, r.x, r.y, r.z,
+        resume ? "the last shot of this pause" : chase ? "behind the car, from a view in it" : "the game's view", camera.position.x, camera.position.y, camera.position.z, r.x, r.y, r.z,
         up.x, up.y, up.z, fov);
 }
 
 void End(const char* why) {
     if(!active.exchange(false)) return;
+    stereo::ChaseEnd();
     saved = camera;
     savedValid = true;
     savedMoved = race_clock::LastMoved();

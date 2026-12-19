@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.18
+
+- **Photo Mode's shadows hold still**: DiRT fitted its shadows to the camera's view every frame, so
+  with the free camera turning or moving they crawled and changed with the view. In Photo Mode they
+  are fitted to a held camera (a slightly wider view), refitted only after a turn of about 12° or a
+  move of 1.5 m. On the monitor and in VR.
+- **Photo Mode from a view in the car** (cockpit, dashboard, bonnet, bumper) starts behind the car
+  with the game's chase view shown, so the car's body is drawn (a view in the car draws only its
+  inside). Leaving Photo Mode puts your view back.
+- Launcher: **Drive → Monitor video**: resolution, refresh rate, fullscreen or window, vsync,
+  antialiasing and graphics quality (DiRT's own Low, Medium, High, Ultra) for Launch on the
+  monitor. Each is the game's setting unless chosen; a choice is written into DiRT's graphics
+  settings just before Launch, as if chosen in its options. VR keeps its own settings.
+
 ## 0.2.17
 
 - **Photo Mode in the pause menu**: a Photo Mode row under Return to Game, chosen like the other

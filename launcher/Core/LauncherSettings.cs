@@ -14,6 +14,13 @@ internal sealed class LauncherSettings
     // VR antialiasing: -1 the game's own setting, 0 off, 2, 4 (MSAA for the session only).
     public int Msaa { get; set; } = -1;
     public string VrQuality { get; set; } = ""; // a GraphicsQuality preset for VR sessions; "": the game's own settings
+    // Monitor video (MonitorVideo.cs; Launch, not VR): "" / 0 / -1 keep the game's own setting.
+    public string MonitorResolution { get; set; } = ""; // "1920x1080"
+    public int MonitorRefresh { get; set; }             // Hz
+    public string MonitorDisplay { get; set; } = "";    // "fullscreen" or "window"
+    public string MonitorVsync { get; set; } = "";      // "on" or "off"
+    public int MonitorMsaa { get; set; } = -1;          // 0 off, 2, 4
+    public string MonitorQuality { get; set; } = "";    // DiRT's low, medium, high, ultra
     // Field of view, percent of the headset's (70..100): less is drawn at the edges, faster.
     public int FovPercent { get; set; } = 100;
     public int NearCm { get; set; } = 5; // VR: the cockpit's near plane (2-9 cm; 10: DiRT's own 9.5 cm)
@@ -203,6 +210,12 @@ internal sealed class LauncherSettings
         ScreenFollow = from.ScreenFollow;
         Msaa = from.Msaa;
         VrQuality = from.VrQuality;
+        MonitorResolution = from.MonitorResolution;
+        MonitorRefresh = from.MonitorRefresh;
+        MonitorDisplay = from.MonitorDisplay;
+        MonitorVsync = from.MonitorVsync;
+        MonitorMsaa = from.MonitorMsaa;
+        MonitorQuality = from.MonitorQuality;
         FovPercent = from.FovPercent;
         NearCm = from.NearCm;
         RumblePercent = from.RumblePercent;

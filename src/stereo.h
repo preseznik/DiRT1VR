@@ -19,5 +19,11 @@ const char* Unavailable() noexcept;
 // In an eye pass, on its thread: the eye's field of view as half-widths and centre offsets of its
 // tangents (sx = (r - l) / 2, ox = (r + l) / 2; y alike). False outside the eye passes.
 bool EyeFrustum(float& sx, float& sy, float& ox, float& oy) noexcept;
+// Photo Mode's start from a view in the car (cockpit, dashboard, bonnet, bumper): true with a
+// chase camera's place behind and above the player's car and its look towards the car; false when
+// the camera (world: rows right, up, back, position) is outside the car or the car is unknown.
+// It also shows the car's chase view (its body drawn); ChaseEnd puts the race's view back.
+bool ChaseStart(const float (&world)[16], float (&position)[3], float (&forward)[3]) noexcept;
+void ChaseEnd() noexcept;
 
 } // namespace dirt1vr::stereo

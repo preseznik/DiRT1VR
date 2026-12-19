@@ -164,6 +164,30 @@
                                             ToolTip="Pictures\DiRT 1 VR, in Explorer." />
                                 </StackPanel>
                             </w:Section>
+                            <w:Section Title="Monitor video">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                               Text="For Launch (DiRT on the monitor, not VR). A choice is written into DiRT's own graphics settings just before Launch and stays as if chosen in the game's options; The game's setting leaves it as it is. VR sessions use their own (VR tab) and put these back afterwards." />
+                                    <w:Field Label="Resolution" ToolTip="The monitor resolution DiRT runs at (the main monitor's modes).">
+                                        <ComboBox ItemsSource="{Binding MonitorResolutionChoices}" DisplayMemberPath="Label" SelectedValuePath="Id" SelectedValue="{Binding MonitorResolution}" AutomationProperties.Name="Monitor resolution" />
+                                    </w:Field>
+                                    <w:Field Label="Refresh rate" ToolTip="The refresh rate for fullscreen (the rates the main monitor has at that resolution).">
+                                        <ComboBox ItemsSource="{Binding MonitorRefreshChoices}" DisplayMemberPath="Label" SelectedValuePath="Id" SelectedValue="{Binding MonitorRefresh}" AutomationProperties.Name="Monitor refresh rate" />
+                                    </w:Field>
+                                    <w:Field Label="Display" ToolTip="Fullscreen, or DiRT in a window at that resolution.">
+                                        <ComboBox ItemsSource="{Binding MonitorDisplayChoices}" DisplayMemberPath="Label" SelectedValuePath="Id" SelectedValue="{Binding MonitorDisplay}" AutomationProperties.Name="Monitor display" />
+                                    </w:Field>
+                                    <w:Field Label="Vsync" ToolTip="On holds the frame rate to the monitor's refresh rate without tearing.">
+                                        <ComboBox ItemsSource="{Binding MonitorVsyncChoices}" DisplayMemberPath="Label" SelectedValuePath="Id" SelectedValue="{Binding MonitorVsync}" AutomationProperties.Name="Monitor vsync" />
+                                    </w:Field>
+                                    <w:Field Label="Antialiasing" ToolTip="MSAA on the monitor.">
+                                        <ComboBox ItemsSource="{Binding MonitorMsaaChoices}" DisplayMemberPath="Label" SelectedValuePath="Id" SelectedValue="{Binding MonitorMsaa}" AutomationProperties.Name="Monitor antialiasing" />
+                                    </w:Field>
+                                    <w:Field Label="Graphics quality" ToolTip="One of DiRT's own graphics presets (Low, Medium, High, Ultra), as its options menu sets them.">
+                                        <ComboBox ItemsSource="{Binding MonitorQualityChoices}" DisplayMemberPath="Label" SelectedValuePath="Id" SelectedValue="{Binding MonitorQuality}" AutomationProperties.Name="Monitor graphics quality" />
+                                    </w:Field>
+                                </StackPanel>
+                            </w:Section>
                             <w:Section Title="DLSS 5 (monitor)">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"

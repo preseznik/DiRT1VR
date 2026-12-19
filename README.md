@@ -81,8 +81,11 @@ uses are kept from the game only while the panel is open.
 
 Pause a race (Esc or Start), then choose **Photo Mode** in the pause menu (the row under Return to
 Game), press **P** or click the controller's **right stick**. The race stays frozen, the pause menu
-and HUD go away, and a free camera starts where the game's camera was. Esc, B or Start bring the
-pause menu back. P works while DiRT's window is in front (click it if another window took the
+and HUD go away, and a free camera starts where the game's camera was; from a view in the car
+(cockpit, dashboard, bonnet, bumper) it starts behind the car instead, with the game's chase view
+shown so the car's body is drawn (the race goes on in your view). Esc, B or Start bring the
+pause menu back. The shadows hold still while you move the camera: they are refitted to it only
+after a bigger turn or move. P works while DiRT's window is in front (click it if another window took the
 keyboard); the controller works either way.
 It works in VR (in 3D: you look around with the headset, and the camera moves where you look) and
 on the monitor. The panel lists every control; **H** or **View** hides it.
@@ -143,6 +146,7 @@ for one start.
 | --- | --- |
 | Game | Game folder (every install found is in its list), Large Address Aware in VR |
 | Photos | Photo Mode on or off, save as JPEG (or PNG), VR photos cross-eyed, Open photos folder |
+| Monitor video | For Launch on the monitor: resolution, refresh rate, fullscreen or window, vsync, antialiasing and graphics quality (DiRT's Low, Medium, High, Ultra), each "the game's setting" unless chosen; written into DiRT's own graphics settings just before Launch, as if chosen in its options |
 | DLSS 5 (monitor) | Runtime folder (your own `nvngx_dlssnr.dll`; empty: off), while driving, style, strength, tone, detail, passes, mix, resolution, foveation |
 | VR runtime | Runtime for DiRT (Default, VDXR, SteamVR, Meta Quest Link, Other), OpenXR add-ons to turn off for DiRT |
 | VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, hide driver, hide co-driver, cockpit near clip (2-9 cm, or the game's 9.5), steady cockpit camera, trackside detail all around, keep the horizon level, frame rate display (fixed in place or following your view), what the game window shows in 3D |

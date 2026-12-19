@@ -216,17 +216,53 @@ float flatPhotoWorld[16]{}; // its camera's world
 
 uint32_t __fastcall HookUpdateView(void* self, void*) {
     if(eye >= 0 && !inShadows && self == camera) memcpy(camera + kWorld, eyeWorld, sizeof eyeWorld); // in case the game rewrote it
-    else if(flatPhoto && self == camera) memcpy(camera + kWorld, flatPhotoWorld, sizeof flatPhotoWorld);
+    else if(flatPhoto && !inShadows && self == camera) memcpy(camera + kWorld, flatPhotoWorld, sizeof flatPhotoWorld);
     return realUpdateView(self, nullptr);
 }
 
 float flatPhotoFov = 0; // the field of view of a frame drawn flat from Photo Mode
 
+// Photo Mode's shadows. DiRT fits its shadow cascades to the camera's view each frame, so with the
+// free camera turning or moving every shadow crawled and changed with the view. In Photo Mode they
+// are fitted to a held camera instead: the free camera's pose when it was last refitted, its view
+// widened by kPhotoFitMargin degrees, refitted only when the free camera has turned more than the
+// margin's half or moved more than kPhotoFitMove metres. Between refits the shadows hold still.
+constexpr float kPhotoFitMargin = 24, kPhotoFitMove = 1.5f;
+float photoFitWorld[16]{};
+bool photoFitValid = false;
+unsigned photoRefits = 0;
+BYTE photoShadowCamera[kSavedEnd - kSavedBegin];
+bool photoShadowValid = false; // flat: photoShadowCamera holds this frame's fit camera
+
+const float* PhotoFitWorld(const float (&world)[16]) {
+    bool refit = !photoFitValid;
+    if(!refit) {
+        float moved = 0, dot = 0;
+        for(int i = 0; i < 3; ++i) {
+            const float d = world[12 + i] - photoFitWorld[12 + i];
+            moved += d * d;
+            dot += world[8 + i] * photoFitWorld[8 + i];
+        }
+        const float lenA = std::sqrt(world[8] * world[8] + world[9] * world[9] + world[10] * world[10]);
+        const float lenB = std::sqrt(photoFitWorld[8] * photoFitWorld[8] + photoFitWorld[9] * photoFitWorld[9] + photoFitWorld[10] * photoFitWorld[10]);
+        const float cosine = lenA > 0 && lenB > 0 ? dot / (lenA * lenB) : -1;
+        refit = moved > kPhotoFitMove * kPhotoFitMove || cosine < std::cos(kPhotoFitMargin * 0.5f * 3.14159265f / 180);
+    }
+    if(refit) {
+        memcpy(photoFitWorld, world, sizeof photoFitWorld);
+        if(photoFitValid && ++photoRefits <= 3) Log("stereo: Photo Mode's shadows refitted to the moved camera");
+        if(!photoFitValid) Log("stereo: Photo Mode's shadows held still (refitted after a turn of %.0f deg or %.1f m)", kPhotoFitMargin * 0.5f, kPhotoFitMove);
+        photoFitValid = true;
+    }
+    return photoFitWorld;
+}
+float PhotoFitFov(float fov) { return (std::min)(fov + kPhotoFitMargin, 150.f); }
+
 uint32_t __fastcall HookUpdateProjection(void* self, void*) {
     // DiRT sets the camera's field of view again while it draws: Photo Mode's stays.
-    if(flatPhoto && self == camera) *reinterpret_cast<float*>(camera + kFov) = flatPhotoFov;
+    if(flatPhoto && !inShadows && self == camera) *reinterpret_cast<float*>(camera + kFov) = flatPhotoFov;
     const uint32_t result = realUpdateProjection(self, nullptr);
-    if(flatPhoto && self == camera) HookUpdateView(camera, nullptr);
+    if(flatPhoto && !inShadows && self == camera) HookUpdateView(camera, nullptr);
     if(eye >= 0 && !inShadows && self == camera) {
         ApplyEyeProjection(camera);
         HookUpdateView(camera, nullptr); // view x projection with the eye's projection
@@ -299,6 +335,15 @@ uint32_t __fastcall HookCascade(void* self, void*, uint32_t a, uint32_t b, uint3
 }
 
 uint32_t __fastcall HookShadows(void* self, void*, uint32_t frame, BYTE* node, uint32_t data, uint32_t scene) {
+    if(flatPhoto && photoShadowValid && node == camera && realShadowReceivers && GetCurrentThreadId() == drawThread) {
+        memcpy(eyeCamera, camera + kSavedBegin, sizeof eyeCamera);
+        memcpy(camera + kSavedBegin, photoShadowCamera, sizeof photoShadowCamera);
+        inShadows = true;
+        const uint32_t result = realShadows(self, nullptr, frame, node, data, scene);
+        if(inShadows) memcpy(camera + kSavedBegin, eyeCamera, sizeof eyeCamera); // the receivers' hook did not run
+        inShadows = false;
+        return result;
+    }
     if(eye < 0 || node != camera || !shadowCameraValid || !realShadowReceivers || GetCurrentThreadId() != drawThread)
         return realShadows(self, nullptr, frame, node, data, scene);
     memcpy(eyeCamera, camera + kSavedBegin, sizeof eyeCamera);
@@ -1206,6 +1251,15 @@ uint32_t FlatPhotoDraw(void* view, BYTE* node, const float (&world)[16], float f
     memcpy(saved, camera + kSavedBegin, sizeof saved);
     memcpy(flatPhotoWorld, world, sizeof flatPhotoWorld);
     flatPhotoFov = fov;
+    photoShadowValid = false;
+    if(realShadows && realShadowReceivers) { // the held camera for the shadows (see PhotoFitWorld)
+        memcpy(camera + kWorld, PhotoFitWorld(world), sizeof flatPhotoWorld);
+        *reinterpret_cast<float*>(camera + kFov) = PhotoFitFov(fov);
+        realUpdateProjection(camera, nullptr);
+        realUpdateView(camera, nullptr);
+        memcpy(photoShadowCamera, camera + kSavedBegin, sizeof photoShadowCamera);
+        photoShadowValid = true;
+    }
     memcpy(camera + kWorld, world, sizeof flatPhotoWorld);
     *reinterpret_cast<float*>(camera + kFov) = fov;
     flatPhoto = true;
@@ -1213,6 +1267,7 @@ uint32_t FlatPhotoDraw(void* view, BYTE* node, const float (&world)[16], float f
     HookUpdateView(camera, nullptr);
     const uint32_t result = realDraw(view, nullptr, a, b, c);
     flatPhoto = false;
+    photoShadowValid = false;
     memcpy(camera + kSavedBegin, saved, sizeof saved);
     camera = nullptr;
     memcpy(cullPhotoWorld, world, sizeof cullPhotoWorld);
@@ -1239,7 +1294,7 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
         const bool headKnown = GetConfig().vr && GetTickCount64() - lastStereoTick <= 200;
         photoOn = photo::Frame(photoWorld, photoFov, headKnown ? eyes[0].eyePose : nullptr);
     }
-    if(!photoOn) cullPhoto = false;
+    if(!photoOn) cullPhoto = false, photoFitValid = false;
     if(!GetConfig().vr) return photoOn ? FlatPhotoDraw(view, node, photoWorld, photoFov, a, b, c) : realDraw(view, nullptr, a, b, c);
     UpdateCarId();
     if(!node || (!photoOn && !StereoView(node))) {
@@ -1270,7 +1325,14 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
         cullPhotoFlat = false;
         cullPhotoTick = GetTickCount64();
     } else if(GetConfig().steadyCockpit && shownView == View::InCar) SteadyCockpit(headWorld);
-    if(GetConfig().shadows) BuildShadowCamera();
+    if(GetConfig().shadows) {
+        if(photoOn) { // held still while the free camera turns (see PhotoFitWorld)
+            memcpy(camera + kWorld, PhotoFitWorld(photoWorld), sizeof headWorld);
+            auto fov = reinterpret_cast<float*>(camera + kFov);
+            *fov = PhotoFitFov(*fov);
+        }
+        BuildShadowCamera();
+    }
     memcpy(camera + kSavedBegin, saved, sizeof saved);
     uint32_t result = 0;
     bool copied = true;
@@ -1364,6 +1426,162 @@ bool EyeFrustum(float& sx, float& sy, float& ox, float& oy) noexcept {
     return sx > 0 && sy > 0;
 }
 
+namespace {
+// The car's views (cockpit_start.cpp): ViewManager at car +0x598, its views at +4..+8 (0x250 bytes
+// each), the shown one's index at +0x124; FindView(name) and SetView(index), both thiscall, ret 4.
+constexpr build::Site kFindViewSite[build::Count] = {{0x6B7E60, "83 7c 24 04 00 53 55 56 57 8b e9"}};
+constexpr build::Site kSetViewSite[build::Count] = {{0x6C0E50, "56 57 8b 7c 24 0c 8b f1 3b be 24 01 00 00"}};
+using FindViewFn = int(__fastcall*)(void* manager, void* edx, const char* name);
+using SetViewFn = void(__fastcall*)(void* manager, void* edx, int index);
+SetViewFn realSetView{};
+bool findViewOk = false; // FindView's bytes were as expected (HookViews)
+BYTE* playerViews{};   // the player car's ViewManager (found among recentViews by ShowChaseView)
+BYTE* chaseViews{};    // the ViewManager whose view Photo Mode changed
+int chaseSavedView = -1; // and the view it showed before
+
+// The player car's chase view in place of a view in the car, so its body is drawn (a view in the
+// car shows only its inside). Photo Mode puts the view back when it ends (ChaseEnd).
+// A car's ViewManager has a chase view (the race's trackside and replay cameras have their own).
+bool Readable(const void* at, size_t size) {
+    MEMORY_BASIC_INFORMATION info{};
+    if(!at || reinterpret_cast<uintptr_t>(at) < 0x10000 || !VirtualQuery(at, &info, sizeof info)) return false;
+    const DWORD bad = PAGE_NOACCESS | PAGE_GUARD;
+    return info.State == MEM_COMMIT && !(info.Protect & bad) &&
+           reinterpret_cast<const BYTE*>(at) + size <= static_cast<const BYTE*>(info.BaseAddress) + info.RegionSize;
+}
+
+bool CarViews(const BYTE* views) {
+    if(!Readable(views, 12)) return false;
+    __try {
+        const auto begin = *reinterpret_cast<const uintptr_t*>(views + 4), end = *reinterpret_cast<const uintptr_t*>(views + 8);
+        if(!begin || end <= begin || (end - begin) % 0x250 != 0 || (end - begin) / 0x250 > 64) return false;
+        for(uintptr_t at = begin; at < end; at += 0x250) {
+            if(!Readable(reinterpret_cast<const void*>(at), 4)) return false;
+            const BYTE* view = *reinterpret_cast<const BYTE* const*>(at);
+            if(Readable(view + 0x70, 12) && strncmp(reinterpret_cast<const char*>(view + 0x70), "chase_close", 12) == 0) return true;
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return false;
+}
+
+// The ViewManagers SetView was called on lately (the player car's, the trackside and replay
+// cameras'): only noted here (SetView also runs while views are built and torn down); Photo Mode
+// picks the car's among them when it starts (ShowChaseView), with the race paused.
+BYTE* recentViews[8]{};
+unsigned recentNext = 0;
+
+void __fastcall HookSetView(void* manager, void*, int index) {
+    BYTE* views = static_cast<BYTE*>(manager);
+    bool known = false;
+    for(BYTE* seen : recentViews) known = known || seen == views;
+    if(!known) recentViews[recentNext++ % 8] = views;
+    realSetView(manager, nullptr, index);
+}
+
+bool ShowChaseView() {
+    // FindView may carry cockpit_start's hook (VR): its first bytes are then a jump, and it is
+    // only called through. SetView's hook (HookViews) checked its bytes.
+    const build::Site* findSite = ForBuild(kFindViewSite);
+    if(!findSite || !findViewOk) return false;
+    if(!playerViews || !CarViews(playerViews)) {
+        playerViews = nullptr;
+        for(unsigned i = 0; i < 8 && !playerViews; ++i) {
+            BYTE* candidate = recentViews[(recentNext + 7 - i) % 8]; // the latest first
+            if(candidate && CarViews(candidate)) playerViews = candidate;
+        }
+    }
+    BYTE* views = playerViews;
+    if(!views || !realSetView) { Log("stereo: Photo Mode: the car's views are unknown"); return false; }
+    const auto begin = *reinterpret_cast<const uintptr_t*>(views + 4), end = *reinterpret_cast<const uintptr_t*>(views + 8);
+    const int count = begin && end > begin && (end - begin) % 0x250 == 0 ? int((end - begin) / 0x250) : 0;
+    const int shown = *reinterpret_cast<const int*>(views + 0x124);
+    if(count <= 0 || count > 64 || shown < 0 || shown >= count) {
+        Log("stereo: Photo Mode: views %p: %08x..%08x, shown %d", static_cast<void*>(views), unsigned(begin), unsigned(end), shown);
+        return false;
+    }
+    const auto find = reinterpret_cast<FindViewFn>(findSite->at);
+    int chase = find(views, nullptr, "chase_close");
+    if(chase < 0) chase = find(views, nullptr, "chase_far");
+    if(chase < 0 || chase >= count) {
+        char names[400]{};
+        for(int i = 0; i < count && strlen(names) < 340; ++i) {
+            const BYTE* v = *reinterpret_cast<const BYTE* const*>(begin + i * 0x250);
+            char one[24]{};
+            if(Readable(v + 0x70, 20)) memcpy(one, v + 0x70, 20);
+            strcat_s(names, one);
+            strcat_s(names, " ");
+        }
+        Log("stereo: Photo Mode: no chase view among the car's %d: %s", count, names);
+        return false;
+    }
+    if(chase != shown) realSetView(views, nullptr, chase);
+    chaseViews = views;
+    chaseSavedView = shown;
+    Log("stereo: Photo Mode shows the car's chase view (view %d; the race had view %d)", chase, shown);
+    return true;
+}
+} // namespace
+
+// Photo Mode (monitor and VR): which ViewManager is the player car's.
+void HookViews() {
+    const build::Site* site = ForBuild(kSetViewSite);
+    const build::Site* find = ForBuild(kFindViewSite);
+    findViewOk = find && (build::Matches(*find) || *reinterpret_cast<const BYTE*>(find->at) == 0xE9); // or cockpit_start's hook
+    if(!site || !findViewOk || !build::Matches(*site)) { Log("stereo: ViewManager::SetView: the game's bytes are not as expected"); return; }
+    MH_STATUS status = MH_CreateHook(reinterpret_cast<void*>(site->at), reinterpret_cast<void*>(&HookSetView), reinterpret_cast<void**>(&realSetView));
+    if(status == MH_OK) status = MH_EnableHook(reinterpret_cast<void*>(site->at));
+    if(status != MH_OK) realSetView = nullptr;
+    Log("stereo: ViewManager::SetView hook at %08x: %s", unsigned(site->at), MH_StatusToString(status));
+}
+
+void ChaseEnd() noexcept {
+    if(!chaseViews) return;
+    __try {
+        if(*reinterpret_cast<const int*>(chaseViews + 0x124) != chaseSavedView)
+            realSetView(chaseViews, nullptr, chaseSavedView);
+        Log("stereo: Photo Mode ended: the race's view %d again", chaseSavedView);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        Log("stereo: Photo Mode ended: the race's view could not be put back");
+    }
+    chaseViews = nullptr;
+    chaseSavedView = -1;
+}
+
+bool ChaseStart(const float (&world)[16], float (&position)[3], float (&forward)[3]) noexcept {
+    BYTE node[kWorld + 64]{};
+    memcpy(node + kWorld, world, 64);
+    float local[3], extent[6];
+    if(Classify(node, local, extent) != View::InCar) return false;
+    __try {
+        const auto* manager = static_cast<const BYTE*>(carManager);
+        const auto* car = reinterpret_cast<const float*>(*reinterpret_cast<const BYTE* const*>(manager + 0x690) + 0x40);
+        if(!ShowChaseView()) Log("stereo: Photo Mode: the car's chase view could not be shown");
+        float axes[3][3];
+        for(int axis = 0; axis < 3; ++axis) {
+            const float* row = car + axis * 4;
+            const float length = std::sqrt(row[0] * row[0] + row[1] * row[1] + row[2] * row[2]);
+            if(!(length > 0)) return false;
+            for(int i = 0; i < 3; ++i) axes[axis][i] = row[i] / length;
+        }
+        // About where DiRT's own chase camera sits: behind the car's box, above its roof.
+        const float back = -extent[2] + 4.0f, above = extent[4] + 1.1f;
+        float target[3];
+        for(int i = 0; i < 3; ++i) {
+            position[i] = car[12 + i] - axes[2][i] * back + axes[1][i] * above;
+            target[i] = car[12 + i] + axes[1][i] * (extent[4] * 0.5f) + axes[2][i] * 1.0f;
+        }
+        float length = 0;
+        for(int i = 0; i < 3; ++i) forward[i] = target[i] - position[i], length += forward[i] * forward[i];
+        length = std::sqrt(length);
+        if(!(length > 0)) return false;
+        for(float& f : forward) f /= length;
+        return true;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void PlayerCar(char (&id)[16]) noexcept {
     memcpy(id, carId, sizeof id);
     id[15] = 0;
@@ -1389,6 +1607,17 @@ void Install() noexcept {
            !HookSite(ForBuild(kCullFrustum[1]), "Scene cull frustum 2", reinterpret_cast<void*>(&HookCull<1>), &realCull[1]) ||
            !HookSite(ForBuild(kCullFrustum[2]), "Scene cull frustum 3", reinterpret_cast<void*>(&HookCull<2>), &realCull[2]))
             Log("stereo: Photo Mode: the scene's objects stay chosen for the game's camera");
+        // The player's car, for Photo Mode's start behind it from a view in the car (ChaseStart).
+        if(!HookSite(ForBuild(kSelectLods), "CarManager::SelectLods", reinterpret_cast<void*>(&HookSelectLods), &realSelectLods))
+            realSelectLods = nullptr;
+        // Photo Mode's shadows held still while its camera turns (PhotoFitWorld).
+        if(!HookSite(ForBuild(kShadowReceivers), "Shadows::Render receivers", reinterpret_cast<void*>(&ShadowReceiverStub),
+                     &realShadowReceivers) ||
+           !HookSite(ForBuild(kShadows), "Shadows::Render", reinterpret_cast<void*>(&HookShadows), &realShadows)) {
+            realShadows = nullptr;
+            Log("stereo: Photo Mode: the shadows stay fitted to its camera each frame");
+        }
+        HookViews();
         return;
     }
     if(!config.stereo) {
@@ -1446,6 +1675,7 @@ void Install() noexcept {
     if(realShadows && config.shadowsOnce &&
        !HookSite(ForBuild(kShadowCascade), "Shadows::DrawCascade", reinterpret_cast<void*>(&HookCascade), &realCascade))
         realCascade = nullptr; // drawn per eye
+    if(photo::Hooks()) HookViews();
 }
 
 void BeforePresent(IDirect3DDevice9* device) noexcept {

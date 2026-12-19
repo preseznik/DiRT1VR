@@ -35,6 +35,14 @@ internal sealed class MainForm : Form
     private readonly ValueSlider hudHeight = new(-100, 100, 1, "cm");
     private readonly CheckBox skipIntro = new() { Text = "Skip the intro movie", AutoSize = true };
     private readonly CheckBox backgroundPlay = new() { Text = "Keep running behind other windows", AutoSize = true };
+    private sealed record Pick(string Id, string Label) { public override string ToString() => Label; }
+    private readonly List<(MonitorVideo.Mode Size, List<int> Rates)> monitorModes = MonitorVideo.Modes();
+    private readonly ComboBox monitorResolution = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "Monitor resolution" };
+    private readonly ComboBox monitorRefresh = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "Monitor refresh rate" };
+    private readonly ComboBox monitorDisplay = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "Monitor display" };
+    private readonly ComboBox monitorVsync = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "Monitor vsync" };
+    private readonly ComboBox monitorMsaa = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "Monitor antialiasing" };
+    private readonly ComboBox monitorQuality = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "Monitor graphics quality" };
     private readonly CheckBox photoMode = new() { Text = "Photo Mode (P or the right-stick click in a paused race)", AutoSize = true };
     private readonly CheckBox photoJpeg = new() { Text = "Save as JPEG (100 % quality, about half the size of a PNG)", AutoSize = true };
     private readonly CheckBox photoCross = new() { Text = "Save VR photos cross-eyed (right eye on the left)", AutoSize = true };
@@ -155,6 +163,20 @@ internal sealed class MainForm : Form
     private readonly FlowLayoutPanel layersPanel = new() { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) };
 
     // The OpenXR add-ons (implicit API layers) that load into 32-bit games, each with "turn off for DiRT".
+    private static void SelectPick(ComboBox box, string id) =>
+        box.SelectedItem = box.Items.Cast<Pick>().FirstOrDefault(p => p.Id == id) ?? (box.Items.Count > 0 ? box.Items[0] : null);
+
+    // The refresh rates the main monitor has at the chosen resolution (every rate for the game's own).
+    private void FillMonitorRefresh(string keep)
+    {
+        var id = (monitorResolution.SelectedItem as Pick)?.Id ?? "";
+        var rates = monitorModes.FirstOrDefault(m => m.Size.Id == id).Rates ?? monitorModes.SelectMany(m => m.Rates).Distinct().OrderDescending().ToList();
+        monitorRefresh.Items.Clear();
+        monitorRefresh.Items.Add(new Pick("0", "The game's setting"));
+        foreach (var rate in rates) monitorRefresh.Items.Add(new Pick(rate.ToString(System.Globalization.CultureInfo.InvariantCulture), $"{rate} Hz"));
+        SelectPick(monitorRefresh, keep);
+    }
+
     private void ShowLayers()
     {
         layersPanel.Controls.Clear();
@@ -387,6 +409,24 @@ internal sealed class MainForm : Form
         Span(photoTable, openPhotos, "Pictures\\DiRT 1 VR, in Explorer.");
         openPhotos.Click += (_, _) => { if (LauncherState.OpenPhotos() is { } problem) status.Text = problem; };
 
+        // Monitor video
+        var monitorTable = Table();
+        Span(monitorTable, new Label { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0),
+            Text = "For Launch (DiRT on the monitor, not VR). A choice is written into DiRT's own graphics settings just before Launch and stays as if chosen in the game's options; The game's setting leaves it as it is. VR sessions use their own (VR) and put these back afterwards." });
+        monitorResolution.Items.Add(new Pick("", "The game's setting"));
+        foreach (var (size, _) in monitorModes) monitorResolution.Items.Add(new Pick(size.Id, $"{size.Width} x {size.Height}"));
+        foreach (var (id, label) in MonitorVideo.Displays) monitorDisplay.Items.Add(new Pick(id, label));
+        foreach (var (id, label) in MonitorVideo.Vsyncs) monitorVsync.Items.Add(new Pick(id, label));
+        foreach (var (level, label) in MonitorVideo.MsaaLevels) monitorMsaa.Items.Add(new Pick(level.ToString(System.Globalization.CultureInfo.InvariantCulture), label));
+        foreach (var (id, label) in MonitorVideo.Qualities) monitorQuality.Items.Add(new Pick(id, label));
+        monitorResolution.SelectedIndexChanged += (_, _) => FillMonitorRefresh((monitorRefresh.SelectedItem as Pick)?.Id ?? "0");
+        Row(monitorTable, "Resolution", monitorResolution, "The monitor resolution DiRT runs at (the main monitor's modes).");
+        Row(monitorTable, "Refresh rate", monitorRefresh, "The refresh rate for fullscreen (the rates the main monitor has at that resolution).");
+        Row(monitorTable, "Display", monitorDisplay, "Fullscreen, or DiRT in a window at that resolution.");
+        Row(monitorTable, "Vsync", monitorVsync, "On holds the frame rate to the monitor's refresh rate without tearing.");
+        Row(monitorTable, "Antialiasing", monitorMsaa, "MSAA on the monitor.");
+        Row(monitorTable, "Graphics quality", monitorQuality, "One of DiRT's own graphics presets (Low, Medium, High, Ultra), as its options menu sets them.");
+
         // DLSS 5 (monitor)
         var neuralTable = Table();
         Span(neuralTable, new Label { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0),
@@ -537,7 +577,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Photos", photoTable), ("DLSS 5 (monitor)", neuralTable), ("Game profiles", gameProfiles), ("Direct start", directTable), ("Settings profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Photos", photoTable), ("Monitor video", monitorTable), ("DLSS 5 (monitor)", neuralTable), ("Game profiles", gameProfiles), ("Direct start", directTable), ("Settings profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -912,6 +952,12 @@ internal sealed class MainForm : Form
         skipIntro.Checked = settings.SkipIntro;
         backgroundPlay.Checked = settings.BackgroundPlay;
         photoMode.Checked = settings.PhotoMode;
+        SelectPick(monitorResolution, settings.MonitorResolution ?? "");
+        FillMonitorRefresh(settings.MonitorRefresh.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SelectPick(monitorDisplay, settings.MonitorDisplay ?? "");
+        SelectPick(monitorVsync, settings.MonitorVsync ?? "");
+        SelectPick(monitorMsaa, (settings.MonitorMsaa is 0 or 2 or 4 ? settings.MonitorMsaa : -1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        SelectPick(monitorQuality, settings.MonitorQuality ?? "");
         photoJpeg.Checked = settings.PhotoJpeg;
         photoCross.Checked = settings.PhotoCross;
         neuralFolder.Text = settings.NeuralRuntimeFolder ?? "";
@@ -1008,6 +1054,12 @@ internal sealed class MainForm : Form
         settings.SkipIntro = skipIntro.Checked;
         settings.BackgroundPlay = backgroundPlay.Checked;
         settings.PhotoMode = photoMode.Checked;
+        settings.MonitorResolution = (monitorResolution.SelectedItem as Pick)?.Id ?? "";
+        settings.MonitorRefresh = int.TryParse((monitorRefresh.SelectedItem as Pick)?.Id, out var hz) ? hz : 0;
+        settings.MonitorDisplay = (monitorDisplay.SelectedItem as Pick)?.Id ?? "";
+        settings.MonitorVsync = (monitorVsync.SelectedItem as Pick)?.Id ?? "";
+        settings.MonitorMsaa = int.TryParse((monitorMsaa.SelectedItem as Pick)?.Id, out var level) ? level : -1;
+        settings.MonitorQuality = (monitorQuality.SelectedItem as Pick)?.Id ?? "";
         settings.PhotoJpeg = photoJpeg.Checked;
         settings.PhotoCross = photoCross.Checked;
         settings.NeuralRuntimeFolder = string.IsNullOrWhiteSpace(neuralFolder.Text) ? null : neuralFolder.Text.Trim();

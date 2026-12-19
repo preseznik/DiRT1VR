@@ -4,7 +4,10 @@ using System.Globalization;
 namespace DiRT1VR;
 
 internal sealed record SessionRequest(string Game, bool Vr, int EyePercent, int ScreenDistanceCm, int ScreenWidthCm, int HudDistanceCm, int HudWidthCm, int HudHeightCm, bool StereoOutside, bool CockpitStart, bool SteadyCockpit, bool LargeAddressAware, bool FpsDisplay, bool LevelHorizon, int Mirror, bool Diagnostics, int Msaa, IReadOnlyDictionary<string, string> Renderer,
-    string Runtime = OpenXrRuntimes.Default, DrivingControls? Driving = null);
+    string Runtime = OpenXrRuntimes.Default, DrivingControls? Driving = null)
+{
+    public MonitorVideoChoice? Monitor { get; init; } // monitor sessions: the video settings to write first
+}
 
 internal static class SessionRequests
 {
@@ -34,7 +37,7 @@ internal static class SessionRequests
         return new SessionRequest(game, vr, settings.EyePercent, settings.ScreenDistanceCm, settings.ScreenWidthCm,
             settings.HudDistanceCm, settings.HudWidthCm, settings.HudHeightCm, settings.StereoOutside, settings.CockpitStart, settings.SteadyCockpit,
             settings.LargeAddressAware, settings.FpsDisplay, settings.LevelHorizon, settings.Mirror, settings.Diagnostics, settings.Msaa, renderer, runtime,
-            scan is null ? DrivingControls.Load(driving) : null);
+            scan is null ? DrivingControls.Load(driving) : null) { Monitor = vr || scan is not null ? null : MonitorVideoChoice.From(settings) };
     }
 
     // The status line after a session.
@@ -126,6 +129,18 @@ internal static class GameSession
             throw new IOException($"Another {ProxyName} is in the game folder ({target}), probably from another mod. Move it out of the folder, then launch again.");
 
         status.Report("Preparing the game folder…");
+        // Monitor video: written as if chosen in DiRT's options (kept after the session).
+        if (!request.Vr && request.Monitor is { Any: true } monitor)
+        {
+            try
+            {
+                foreach (var line in MonitorVideo.Apply(game, monitor)) Note("Monitor video: " + line);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+            {
+                Note("Monitor video settings not applied (the game's own are used): " + error.Message);
+            }
+        }
         var resolution = request.Vr ? GameSettings.Read(game) : null;
         if (resolution is not null) Note($"Game resolution setting {resolution.Width}x{resolution.Height}; the headset's eye size is used while in VR.");
         // Large Address Aware (VR only): one header bit of DiRT.exe, set for the session and cleared
