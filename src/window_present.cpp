@@ -122,7 +122,8 @@ void OnReset() noexcept {
 }
 
 bool Present(IDirect3DDevice9* device) noexcept {
-    if(output.failed || !gameWindow || !GetConfig().vr || !GetConfig().windowPresent) return false;
+    // VR, and monitor sessions on D3D9On12 (DLSS 5): the game's own windowed Present stays black there.
+    if(output.failed || !gameWindow || !GetConfig().on12 || !GetConfig().windowPresent) return false;
     try {
         output.Draw(device);
         return true;

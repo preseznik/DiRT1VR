@@ -25,7 +25,7 @@ namespace dirt1vr::crash_watch { void Install() noexcept; }
 namespace dirt1vr::startup_movies { void Install() noexcept; }
 namespace dirt1vr::osd_parts { void Install() noexcept; }
 namespace dirt1vr::pad_rumble { void Install() noexcept; }
-namespace dirt1vr::photo { void Install() noexcept; bool Requested() noexcept; }
+namespace dirt1vr::photo { void Install() noexcept; bool Requested() noexcept; bool Hooks() noexcept; }
 namespace dirt1vr::ffb_scale { void Install() noexcept; }
 namespace dirt1vr::gearbox { void Install() noexcept; }
 namespace dirt1vr::background_play { void Install() noexcept; }
@@ -59,9 +59,34 @@ static FARPROC RealOrdinal(unsigned short ordinal) {
 using ExitProcessFn = void(WINAPI*)(UINT);
 static ExitProcessFn realExitProcess{};
 static void WINAPI HookExitProcess(UINT code) {
-    dirt1vr::vr::Shutdown();
-    dirt1vr::LogFlush();
+    using namespace dirt1vr;
+    if(GetConfig().vr) vr::Shutdown();
+    Log("DiRT quits (exit code %u)", code);
+    LogFlush();
+    // On the monitor with D3D9On12 (DLSS 5) the modules' teardown at exit could wait on the GPU like
+    // the shutdown below: the game's work is done and saved by now, so the process ends here.
+    if(!GetConfig().vr) TerminateProcess(GetCurrentProcess(), code);
     realExitProcess(code);
+}
+
+// Monitor sessions on D3D9On12 (DLSS 5): DiRT's own shutdown never finished there. Its main thread
+// released a texture while the render thread was parked, and D3D9On12 waited for the GPU forever.
+// When the game starts to shut down (App::Shutdown at 0x4047D0, after the main loop has ended and
+// everything worth keeping has been saved), a watchdog ends the process if it is still running 5 s later.
+using AppShutdownFn = void(__fastcall*)(void*, void*);
+static AppShutdownFn realAppShutdown{};
+static void __fastcall HookAppShutdown(void* self, void* edx) {
+    dirt1vr::Log("DiRT shuts down; it is ended in 5 s if it is still running then (D3D9On12 on the monitor)");
+    dirt1vr::LogFlush();
+    if(HANDLE thread = CreateThread(nullptr, 0, [](void*) -> DWORD {
+           Sleep(5000);
+           dirt1vr::Log("DiRT did not finish shutting down in 5 s: ending it");
+           dirt1vr::LogFlush();
+           TerminateProcess(GetCurrentProcess(), 0);
+           return 0;
+       }, nullptr, 0, nullptr))
+        CloseHandle(thread);
+    realAppShutdown(self, edx);
 }
 
 // Logs the first access violations (first chance: the game may handle some itself) with the
@@ -118,11 +143,11 @@ static void OnGameCodeReady() {
     const MH_STATUS status = MH_Initialize();
     if(status != MH_OK && status != MH_ERROR_ALREADY_INITIALIZED) Log("MinHook init failed: %d", status);
     if(host.isGame) crash_watch::Install();
-    if(config.vr) {
+    if(config.vr || config.on12) {
         void* target = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "ExitProcess"));
         MH_STATUS hook = MH_CreateHook(target, reinterpret_cast<void*>(&HookExitProcess), reinterpret_cast<void**>(&realExitProcess));
         if(hook == MH_OK) hook = MH_EnableHook(target);
-        Log("ExitProcess hook for the VR shutdown: %s", MH_StatusToString(hook));
+        Log("ExitProcess hook for the %s shutdown: %s", config.vr ? "VR" : "D3D9On12", MH_StatusToString(hook));
     }
     if(!host.isGame) {
         Log("not DiRT.exe: observing D3D9 only");
@@ -131,13 +156,19 @@ static void OnGameCodeReady() {
     if(!host.supported) {
         Log("DiRT.exe build not recognised: no game hooks (the virtual screen still works)");
     }
+    if(host.supported && config.on12 && !config.vr) {
+        void* shutdown = reinterpret_cast<void*>(0x4047D0);
+        MH_STATUS hook = MH_CreateHook(shutdown, reinterpret_cast<void*>(&HookAppShutdown), reinterpret_cast<void**>(&realAppShutdown));
+        if(hook == MH_OK) hook = MH_EnableHook(shutdown);
+        Log("shutdown watch (D3D9On12 on the monitor): %s", MH_StatusToString(hook));
+    }
 #ifdef DIRT1VR_TEST_HOOKS
     test_pad::Install();
     fe_watch::Install();
 #endif
     photo::Install(); // before the input hooks and stereo, which ask whether it is on
-    if(GetConfig().vr || direct_start::Requested() || photo::Requested()) input::Install(); // the settings panel's keys stay away from the game; the direct start's go to it
-    if(GetConfig().vr || photo::Requested()) input::InstallPad(); // and its controller buttons
+    if(GetConfig().vr || direct_start::Requested() || photo::Hooks()) input::Install(); // the settings panel's keys stay away from the game; the direct start's go to it
+    if(GetConfig().vr || photo::Hooks()) input::InstallPad(); // and its controller buttons
     probe::Install();
     window_pause::Install();
     cockpit_start::Install();

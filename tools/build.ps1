@@ -53,6 +53,25 @@ exit /b %errorlevel%
     Copy-Item -LiteralPath (Join-Path $inputBuild 'driving_input.dll') -Destination (Join-Path $BuildDir 'bin') -Force
 }
 
+# DLSS 5 neural rendering: the x64 helper and its caller shim (tools/neural-helper), next to the renderer.
+$neuralBuild = Join-Path (Split-Path $BuildDir -Parent) 'neural-helper-x64'
+$neuralBatch = @"
+@echo off
+call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul
+if errorlevel 1 exit /b 1
+"$cmake" -S "$root\tools\neural-helper" -B "$neuralBuild" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" -DCMAKE_BUILD_TYPE=Release
+if errorlevel 1 exit /b 1
+"$cmake" --build "$neuralBuild" --parallel 8
+exit /b %errorlevel%
+"@
+$neuralBatchPath = Join-Path (Split-Path $BuildDir -Parent) 'neural-helper-build.cmd'
+[IO.File]::WriteAllText($neuralBatchPath, $neuralBatch, [Text.Encoding]::ASCII)
+& $env:ComSpec /d /c $neuralBatchPath
+if ($LASTEXITCODE) { throw 'Neural rendering helper build failed.' }
+foreach ($file in 'dirt1vr-neural-helper.exe', 'nvngx.dll_dirt1vr.dll') {
+    Copy-Item -LiteralPath (Join-Path $neuralBuild $file) -Destination (Join-Path $BuildDir 'bin') -Force
+}
+
 $launcher = Join-Path $root 'launcher/DiRT1VR.csproj'
 if (!$NativeOnly -and !$TestHooks -and (Test-Path -LiteralPath $launcher)) {
     & dotnet build $launcher -c Release --nologo "-p:NativeBin=$BuildDir\bin"

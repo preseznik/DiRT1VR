@@ -17,7 +17,7 @@
     <ApplicationIcon>assets\DiRT1VR.ico</ApplicationIcon>
     <!-- The manifest declares per-monitor DPI v2 for WPF; WinForms is told the same in code. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
-    <Version>0.2.15</Version>
+    <Version>0.2.16</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishSingleFile>true</PublishSingleFile>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -48,6 +48,8 @@
   <ItemGroup>
     <!-- The d3d9.dll proxy, staged into the game folder for each session. -->
     <Content Condition="Exists('$(NativeBin)\d3d9.dll')" Include="$(NativeBin)\d3d9.dll" Link="renderer\d3d9.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- DLSS 5 neural rendering (optional, the player's own runtime): the x64 helper and its caller shim. -->
+    <Content Condition="Exists('$(NativeBin)\dirt1vr-neural-helper.exe')" Include="$(NativeBin)\dirt1vr-neural-helper.exe;$(NativeBin)\nvngx.dll_dirt1vr.dll" Link="renderer\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- The controller capture helper (Driving controls), 64-bit like the launcher. -->
     <Content Condition="Exists('$(NativeBin)\driving_input.dll')" Include="$(NativeBin)\driving_input.dll" Link="driving_input.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Help / About: What's new and Open README. -->

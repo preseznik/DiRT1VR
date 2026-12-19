@@ -24,5 +24,6 @@ __pycache__/
 !/tools/generate_exports.py
 !/tools/make-launcher-icon.ps1
 !/tools/driving-input/
+!/tools/neural-helper/
 /tools/driving-input/axes_test.cpp
 /launcher/assets/branding-provenance.json

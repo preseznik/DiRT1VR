@@ -1,4 +1,5 @@
 #include "scene_probe.h"
+#include "photo_mode.h"
 #include <MinHook.h>
 #include <intrin.h>
 #include <cstring>
@@ -213,6 +214,10 @@ bool Active() noexcept { return installed; }
 
 void Install() noexcept {
     if(!GetConfig().probe || !GetHost().supported) return;
+    if(photo::Hooks()) { // diagnostic logging on a monitor session: Photo Mode and DLSS 5 hook the same game functions
+        Log("probe: off (Photo Mode and DLSS 5 use the camera and render hooks)");
+        return;
+    }
     bool ok = HookSite(ForBuild(kDraw), "View::Draw", reinterpret_cast<void*>(&HookDraw), &realDraw);
     ok &= HookSite(ForBuild(kRenderWithCamera), "View::RenderWithCamera", reinterpret_cast<void*>(&HookRender), &realRender);
     ok &= HookSite(ForBuild(kUpdateView), "Camera::UpdateViewMatrices", reinterpret_cast<void*>(&HookUpdateView),

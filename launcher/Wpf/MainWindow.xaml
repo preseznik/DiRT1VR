@@ -151,13 +151,6 @@
                                             ToolTip="Only needed when the save cannot be read directly: opens DiRT on the monitor for about a minute, reads the Rally World events in its menus, then closes." />
                                 </StackPanel>
                             </w:Section>
-                        </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
-
-                <TabItem Header="02  VR" AutomationProperties.Name="VR">
-                    <ScrollViewer Style="{StaticResource PageScroll}">
-                        <StackPanel>
                             <w:Section Title="Photos">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding PhotoHelp}" Margin="0,0,0,6" />
@@ -171,6 +164,54 @@
                                             ToolTip="Pictures\DiRT 1 VR, in Explorer." />
                                 </StackPanel>
                             </w:Section>
+                            <w:Section Title="DLSS 5 (monitor)">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                               Text="Experimental: NVIDIA's DLSS 5 neural rendering for a neural-rendered look in Photo Mode (N) and, if you like, while driving (F8 opens its panel). Needs an NVIDIA RTX card and your own copy of the runtime; DiRT 1 VR does not include or download it. On the monitor only (Launch), not in VR." />
+                                    <w:Field Label="Runtime folder" ToolTip="The folder with nvngx_dlssnr.dll (NVIDIA's DLSS 5 Neural Rendering runtime). Empty: off.">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Browse…" Command="{Binding BrowseNeural}" Margin="8,0,0,0" />
+                                            <TextBox Text="{Binding NeuralRuntimeFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="DLSS 5 runtime folder" />
+                                        </DockPanel>
+                                    </w:Field>
+                                    <TextBlock Style="{StaticResource Note}" Text="{Binding NeuralNote}" TextWrapping="Wrap" />
+                                    <StackPanel IsEnabled="{Binding NeuralReady}">
+                                        <CheckBox Content="Also while driving (heavy on the graphics card, one frame of delay)" IsChecked="{Binding NeuralWhileDriving}"
+                                                  ToolTip="Processes each race frame; the race HUD is drawn on top, sharp. F8 opens a panel to turn it off or change the look without leaving the race." />
+                                        <w:Field Label="Style" ToolTip="Natural (default), Standard or Cinematic. Changing it in the game restarts the effect for a moment.">
+                                            <ComboBox SelectedIndex="{Binding NeuralStyleIndex}" MinWidth="200" ItemsSource="{Binding NeuralStyles}" AutomationProperties.Name="DLSS 5 style" />
+                                        </w:Field>
+                                        <w:Field Label="Strength" ToolTip="How strongly the neural look is applied.">
+                                            <w:UnitSlider Minimum="0" Maximum="200" Step="10" Unit="%" Value="{Binding NeuralStrength}" AutomationProperties.Name="DLSS 5 strength" />
+                                        </w:Field>
+                                        <w:Field Label="Local tone" ToolTip="Local contrast and lighting changes.">
+                                            <w:UnitSlider Minimum="0" Maximum="200" Step="10" Unit="%" Value="{Binding NeuralTone}" AutomationProperties.Name="DLSS 5 local tone" />
+                                        </w:Field>
+                                        <w:Field Label="Local detail" ToolTip="Fine texture detail.">
+                                            <w:UnitSlider Minimum="0" Maximum="200" Step="10" Unit="%" Value="{Binding NeuralDetail}" AutomationProperties.Name="DLSS 5 local detail" />
+                                        </w:Field>
+                                        <w:Field Label="Passes" ToolTip="Each extra pass runs the effect again on its own result: stronger and more stylised, another full pass of GPU time.">
+                                            <w:UnitSlider Minimum="1" Maximum="3" Step="1" Unit="" Value="{Binding NeuralPasses}" AutomationProperties.Name="DLSS 5 passes" />
+                                        </w:Field>
+                                        <w:Field Label="Mix with original" ToolTip="Blends the result with the game's own picture; lower for a subtler look.">
+                                            <w:UnitSlider Minimum="0" Maximum="100" Step="10" Unit="%" Value="{Binding NeuralMix}" AutomationProperties.Name="DLSS 5 mix" />
+                                        </w:Field>
+                                        <w:Field Label="Resolution" ToolTip="Runs the effect on a smaller picture and adds its changes to the full-resolution frame: faster, the look gets softer.">
+                                            <w:UnitSlider Minimum="50" Maximum="100" Step="10" Unit="%" Value="{Binding NeuralResolution}" AutomationProperties.Name="DLSS 5 resolution" />
+                                        </w:Field>
+                                        <w:Field Label="Foveated centre" ToolTip="0: off. 30-80 % of the width and height kept at full resolution in the centre while the edges use the Resolution above (only below 100 %).">
+                                            <w:UnitSlider Minimum="0" Maximum="80" Step="10" Unit="%" Value="{Binding NeuralFoveation}" AutomationProperties.Name="DLSS 5 foveated centre" />
+                                        </w:Field>
+                                    </StackPanel>
+                                </StackPanel>
+                            </w:Section>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <TabItem Header="02  VR" AutomationProperties.Name="VR">
+                    <ScrollViewer Style="{StaticResource PageScroll}">
+                        <StackPanel>
                             <w:Section Title="VR runtime">
                                 <StackPanel>
                                     <w:Field Label="VR runtime" ToolTip="The OpenXR runtime for DiRT. Default is Windows' active runtime; the others are used for DiRT only.">

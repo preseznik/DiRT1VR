@@ -17,5 +17,17 @@ OpenXR loader (the renderer, renderer\d3d9.dll), from the OpenXR SDK
   Copyright (c) .NET Foundation and Contributors.
   MIT licence: dotnet-LICENSE.txt
 
+ComfyUI-DLSS5-NR caller shim (renderer\nvngx.dll_dirt1vr.dll, used by renderer\dirt1vr-neural-helper.exe)
+  https://github.com/lisitskyaa/ComfyUI-DLSS5-NR, commit 41dcdfa593cb61b6a98c65bb8ed27606260bb598,
+  third_party/nr-caller/caller_shim.cpp unmodified (SHA-256 5a7a2f50978bbc1aaae6c8c4d732d42fe1cdf345931f97d2be6c2ff74a977535).
+  Copyright (c) 2026 ComfyUI-DLSS5-NR contributors.
+  MIT licence: nr-caller-LICENSE.txt
+
+NVIDIA, DLSS, NGX and GeForce are trademarks of NVIDIA Corporation. DiRT 1 VR contains no NVIDIA
+SDK code, headers or binaries. For the optional DLSS 5 neural rendering, the helper loads at run time
+the NGX core (_nvngx.dll) that comes with the NVIDIA display driver and an nvngx_dlssnr.dll that the
+player supplies. DiRT 1 VR does not distribute or download either file, and its licence grants no
+rights in NVIDIA software.
+
 DiRT, Colin McRae: DiRT and Codemasters are trademarks of their owners. DiRT 1 VR is not
 affiliated with or endorsed by them, and contains no part of the game.

@@ -24,6 +24,8 @@
 namespace dirt1vr::photo {
 
 bool Requested() noexcept;
+// Photo Mode or DLSS 5 while driving (neural.cpp): the monitor's camera and HUD hooks are wanted.
+bool Hooks() noexcept;
 // At game code ready (after the race clock): logs the controls.
 void Install() noexcept;
 
@@ -38,6 +40,8 @@ bool Active() noexcept;
 bool BlocksDik(unsigned dik) noexcept;
 // Controller: false when the game may read it as it is; true: it gets a neutral controller.
 bool BlocksPad() noexcept;
+// The controller buttons kept from the game (the DLSS 5 driving panel's D-pad while it is open).
+WORD BlockedPadButtons() noexcept;
 // Other DirectInput devices (mouse, wheels): they hold still for the game while Photo Mode is on.
 bool FreezesDevices() noexcept;
 // The mod's own mouse reads pass the filters (photo_mode.cpp's mouse look).
@@ -46,7 +50,10 @@ bool OwnRead() noexcept;
 // VR: a photo is wanted (vr_screen.cpp takes it from the next eye images); consumes the request.
 bool TakeVrShot() noexcept;
 // Monitor, before Present: saves a photo when asked, then draws the panel onto the picture.
+// Also DLSS 5 in Photo Mode (N) and the DLSS 5 driving panel (F8).
 void BeforePresent(IDirect3DDevice9* device) noexcept;
+// Monitor, the race HUD is about to be drawn: DLSS 5 while driving processes the scene first.
+void BeforeHud(IDirect3DDevice9* device) noexcept;
 void OnReset() noexcept;
 
 // The panel (VR: a quad layer while Photo Mode is on and the panel shown).

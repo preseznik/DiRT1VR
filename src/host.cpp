@@ -226,7 +226,7 @@ void Log(const char* format, ...) noexcept {
         QueryPerformanceCounter(&logStart);
         if(logFile == INVALID_HANDLE_VALUE) return;
     }
-    char line[2048];
+    char line[4400];
     LARGE_INTEGER now{}; QueryPerformanceCounter(&now);
     const double seconds = double(now.QuadPart - logStart.QuadPart) / double(logFrequency.QuadPart);
     int length = sprintf_s(line, "%9.3f [%5lu] ", seconds, GetCurrentThreadId());

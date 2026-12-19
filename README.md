@@ -70,6 +70,8 @@ with Ctrl, Alt or Shift if you want) and adds a controller or wheel button for r
 | Ctrl+F | Frame rate display in the headset |
 | Ctrl+F12 | 3D screenshot in the cockpit: both eyes side by side, `Pictures\DiRT 1 VR\DiRT1VR-<time>-SBS.jpg` (or `.png`) |
 | P (in a paused race) | Photo Mode; also the controller's right-stick click. See below |
+| N (in Photo Mode) | DLSS 5 on the photo, on the monitor with a runtime set up. See DLSS 5 below |
+| F8 (in a race) | DLSS 5 while driving: its panel (on the monitor, with a runtime and **While driving** on) |
 | Ctrl + numpad 8/2, 4/6, 9/3 | Seat forward/back, left/right, up/down (in a race); Ctrl + numpad 5 puts it back |
 
 The game's own controls (steering, pedals, camera, menus) are unchanged; the keys the VR panel
@@ -100,13 +102,34 @@ side by side (`-SBS`, or `-CROSS` with the right eye on the left for cross-eyed 
 at 100 % quality or PNG (**Drive → Photos**). Coming back into Photo Mode in the same pause resumes
 the last camera.
 
+### DLSS 5 (monitor, experimental)
+
+NVIDIA's DLSS 5 neural rendering, as in DiRT2VR: it redraws the picture with a neural network for a
+photographic look. It runs **on the monitor only** (Launch, not Launch VR) and needs an NVIDIA RTX
+card and **your own copy of NVIDIA's DLSS 5 Neural Rendering runtime** (`nvngx_dlssnr.dll`): DiRT 1
+VR does not include, download or install it. Under **Drive → DLSS 5 (monitor)** choose the folder
+that holds it; without one, or if the card or runtime refuses, everything stays as it was.
+
+- **Photo Mode**: **N** turns DLSS 5 on or off for the picture; the panel gets a second column with
+  its settings, and saved photos are the DLSS 5 picture.
+- **While driving** (launcher option): every frame of the race goes through DLSS 5, under the HUD.
+  **F8** opens its panel in the race (arrows or D-pad change, Esc or F8 closes). It is heavy: expect
+  a much lower frame rate.
+- Settings: style (Natural, Standard, Cinematic), passes (1-3), strength, tone and detail (0-200 %),
+  mix with the game's picture (0-100 %), resolution (50-100 %) and foveation (off or 30-80 %).
+
+The launcher starts DiRT on D3D9On12 for this and the 64-bit helper next to the renderer
+(`dirt1vr-neural-helper.exe` with `nvngx.dll_dirt1vr.dll`) loads the runtime. Runtimes differ: the
+one DiRT2VR's DLSS 5 was verified with works; another copy we tried was refused ("feature could not
+be created"), in which case the game simply keeps its own picture.
+
 ## Settings
 
 The launcher saves them in `%LOCALAPPDATA%\DiRT1VR\settings.json`; every one has a tooltip and
 **Restore defaults** puts the VR settings back. **Simple view** (next to Launch) shows only the
 game folder, VR runtime, VR resolution and HUD distance.
 
-The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Game profiles, Direct start, Photos), **VR** (VR runtime,
+The settings are on five pages (tabs; Ctrl+1..5): **Drive** (Game, Game profiles, Direct start, Photos, DLSS 5), **VR** (VR runtime,
 VR view), **HUD & screens** (Race HUD, Menu screen, Seat positions), **Controls** (Controls,
 Telemetry) and **Setup** (Profiles, Logs, Updates, Launcher). Launch VR and Launch are always at the bottom.
 **Setup → Launcher → Look** chooses the window from the next start: Modern (WPF, the default) or
@@ -117,6 +140,7 @@ for one start.
 | --- | --- |
 | Game | Game folder (every install found is in its list), Large Address Aware in VR |
 | Photos | Photo Mode on or off, save as JPEG (or PNG), VR photos cross-eyed, Open photos folder |
+| DLSS 5 (monitor) | Runtime folder (your own `nvngx_dlssnr.dll`; empty: off), while driving, style, strength, tone, detail, passes, mix, resolution, foveation |
 | VR runtime | Runtime for DiRT (Default, VDXR, SteamVR, Meta Quest Link, Other), OpenXR add-ons to turn off for DiRT |
 | VR view | Eye resolution, 3D only in the cockpit, start in the cockpit, hide driver, hide co-driver, cockpit near clip (2-9 cm, or the game's 9.5), steady cockpit camera, trackside detail all around, keep the horizon level, frame rate display (fixed in place or following your view), what the game window shows in 3D |
 | Race HUD | Distance, width, height, follows your view (or fixed in the cockpit), which parts it shows (gauges, map, time/lap/position, progress bar, pace note arrows, damage, proximity arrows, race ID panel) |
@@ -163,7 +187,9 @@ for one start.
 ## Licences
 
 DiRT 1 VR ships MinHook (BSD 2-Clause), the OpenXR loader (Apache 2.0, with JsonCpp) and the
-.NET runtime (MIT): see `licenses\THIRD-PARTY-NOTICES.txt` next to the launcher. DiRT and
+.NET runtime (MIT) and the DLSS 5 caller shim from ComfyUI-DLSS5-NR (MIT): see
+`licenses\THIRD-PARTY-NOTICES.txt` next to the launcher. NVIDIA and DLSS are trademarks of NVIDIA
+Corporation; DiRT 1 VR contains no NVIDIA SDK or runtime. DiRT and
 Codemasters are trademarks of their owners; this mod is not affiliated with them and contains no
 part of the game.
 
@@ -203,6 +229,7 @@ launcher, `artifacts\package\DiRT1VR-<version>.zip` and the Inno Setup 7 install
 | Shadows once a frame: the second eye pass skips drawing the cascades (Shadows::DrawCascade 0x41F0A0) and keeps the first eye's maps | `src/stereo.cpp` (HookCascade) | rFactor1VR shadows once |
 | 3D screenshots (Ctrl+F12) | `src/screenshot.cpp`, `src/vr_screen.cpp` (PollShotKey) | DIRT3VR screenshot |
 | Photo Mode: a free camera in a paused race (the pause menu stops the race's telemetry task, 0x416380), drawn per eye in VR or flat without HUD and menus; the race's devices frozen | `src/photo_mode.cpp`, `src/race_clock.cpp`, `src/stereo.cpp` (FlatPhotoDraw), `src/input_filter.cpp` | DiRT2VR photo_mode |
+| DLSS 5 on the monitor: the picture copied from D3D9On12 to a D3D12 then D3D11 shared texture (fences), redrawn by NVIDIA's runtime in a 64-bit helper (shared memory protocol, keyed mutex, job object), copied back; in Photo Mode on the still camera, while driving before the HUD (the OSD plug-in render, 0x70C000) | `src/neural.cpp`, `src/neural_bridge.cpp`, `src/neural_protocol.h`, `tools/neural-helper`, `launcher/Core/NeuralRendering.cs` | DiRT2VR neural rendering (desktop bridge) |
 | Frame rate display (Ctrl+F, launcher option) | `src/perf_display.cpp`, `src/vr_screen.cpp` (PerfLayer) | DiRT2VR performance_display |
 | Game window in VR: the back buffer through a flip-model DXGI swap chain (windowed D3D9On12 Present leaves it black); in 3D the left eye or both eyes drawn into it first | `src/window_present.cpp`, `src/stereo.cpp` (BeforePresent), `src/desktop_mirror.h` | rFactor1VR window_present, desktop_mirror |
 | Seats per car: the player car's id from its data path ("neon:/data/cars/<id>") in the car's resource list | `src/stereo.cpp` (UpdateCarId), `src/vr_screen.cpp` (seats.txt), `launcher/SeatPositions.cs` | DiRT2VR SeatPositions |

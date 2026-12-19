@@ -94,6 +94,7 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_PHOTO_MODE"] = PhotoMode ? "1" : "0";
         environment["DIRT1VR_PHOTO_JPEG"] = PhotoJpeg ? "1" : "0";
         environment["DIRT1VR_PHOTO_CROSS"] = PhotoCross ? "1" : "0";
+        NeuralRendering.Add(environment, this);
         environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
         environment["DIRT1VR_HIDE_DRIVER"] = HideDriver ? "1" : "0";
         environment["DIRT1VR_HIDE_CODRIVER"] = HideCodriver ? "1" : "0";
@@ -130,6 +131,18 @@ internal sealed class LauncherSettings
     public bool PhotoMode { get; set; } = true;
     public bool PhotoJpeg { get; set; } = true;
     public bool PhotoCross { get; set; }
+    // DLSS 5 neural rendering (monitor sessions; NeuralRendering.cs): the folder with the player's
+    // nvngx_dlssnr.dll, and the look (as DiRT2VR's: percentages, style 1 Natural / 0 Standard / 2 Cinematic).
+    public string? NeuralRuntimeFolder { get; set; }
+    public bool NeuralWhileDriving { get; set; }
+    public int NeuralStyle { get; set; } = 1;
+    public int NeuralStrength { get; set; } = 100;
+    public int NeuralTone { get; set; } = 100;
+    public int NeuralDetail { get; set; } = 100;
+    public int NeuralPasses { get; set; } = 1;
+    public int NeuralMix { get; set; } = 100;
+    public int NeuralResolution { get; set; } = 100;
+    public int NeuralFoveation { get; set; }
     public bool SkipIntro { get; set; } = true; // the intro movie at start (no game file is changed)
     public bool DetailAllAround { get; set; } = true; // VR: trackside objects chosen for where the head looks, not the game's forward view
     // Direct start: the mod sets this Rally World single race up in DiRT and starts it (discipline|country|track|class|car).
@@ -234,6 +247,16 @@ internal sealed class LauncherSettings
         PhotoMode = from.PhotoMode;
         PhotoJpeg = from.PhotoJpeg;
         PhotoCross = from.PhotoCross;
+        NeuralRuntimeFolder = from.NeuralRuntimeFolder;
+        NeuralWhileDriving = from.NeuralWhileDriving;
+        NeuralStyle = from.NeuralStyle;
+        NeuralStrength = from.NeuralStrength;
+        NeuralTone = from.NeuralTone;
+        NeuralDetail = from.NeuralDetail;
+        NeuralPasses = from.NeuralPasses;
+        NeuralMix = from.NeuralMix;
+        NeuralResolution = from.NeuralResolution;
+        NeuralFoveation = from.NeuralFoveation;
         DetailAllAround = from.DetailAllAround;
     }
 

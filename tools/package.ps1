@@ -27,7 +27,7 @@ if ($LASTEXITCODE) { throw 'Launcher publish failed.' }
 Get-ChildItem -LiteralPath $stage -Filter *.pdb | Remove-Item
 Copy-Item -LiteralPath (Join-Path $root 'README.md'), (Join-Path $root 'CHANGELOG.md') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $root 'licenses') -Destination (Join-Path $stage 'licenses') -Recurse
-foreach ($required in 'DiRT1VR.exe', 'driving_input.dll', 'renderer\d3d9.dll', 'README.md', 'CHANGELOG.md', 'licenses\THIRD-PARTY-NOTICES.txt', 'licenses\MinHook-LICENSE.txt', 'licenses\OpenXR-SDK-LICENSE-Apache-2.0.txt') {
+foreach ($required in 'DiRT1VR.exe', 'driving_input.dll', 'renderer\d3d9.dll', 'renderer\dirt1vr-neural-helper.exe', 'renderer\nvngx.dll_dirt1vr.dll', 'licenses\nr-caller-LICENSE.txt', 'README.md', 'CHANGELOG.md', 'licenses\THIRD-PARTY-NOTICES.txt', 'licenses\MinHook-LICENSE.txt', 'licenses\OpenXR-SDK-LICENSE-Apache-2.0.txt') {
     if (!(Test-Path -LiteralPath (Join-Path $stage $required))) { throw "Staged package lacks $required" }
 }
 

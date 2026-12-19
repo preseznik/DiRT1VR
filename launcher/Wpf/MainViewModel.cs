@@ -110,6 +110,7 @@ internal sealed class MainViewModel : ObservableObject
         ToggleVr = new RelayCommand(() => Status = GameSession.Request("vr-toggle") ? "The race switches between 3D and the flat screen." : "No VR session is running.", () => busy && GameSession.RunningVr is not null);
         ClearRecenterButton = new RelayCommand(() => { s.RecenterDevice = null; s.RecenterButton = 0; RaiseKeys(); }, () => LauncherState.RecenterDevice(s) is not null);
         OpenLogs = new RelayCommand(() => { if (LauncherState.OpenLogs() is { } problem) Status = problem; });
+        BrowseNeural = new RelayCommand(() => { if (view.PickFolder(NeuralRuntimeFolder) is { } picked) NeuralRuntimeFolder = picked; });
         OpenPhotos = new RelayCommand(() => { if (LauncherState.OpenPhotos() is { } problem) Status = problem; });
         Help = new RelayCommand(() => view.ShowAbout(0));
         SaveProfile = new RelayCommand(() => Profile(SaveProfileNow), () => SettingsProfiles.ValidName(ProfileName.Trim()));
@@ -243,6 +244,24 @@ internal sealed class MainViewModel : ObservableObject
     public bool PhotoCross { get => s.PhotoCross; set => Set(s.PhotoCross, value, v => s.PhotoCross = v); }
     public string PhotoHelp => LauncherState.PhotoHelp;
     public ICommand OpenPhotos { get; }
+    public ICommand BrowseNeural { get; }
+    public string? NeuralRuntimeFolder
+    {
+        get => s.NeuralRuntimeFolder;
+        set => Set(s.NeuralRuntimeFolder, value, v => { s.NeuralRuntimeFolder = string.IsNullOrWhiteSpace(v) ? null : v; Raise(nameof(NeuralNote), nameof(NeuralReady)); });
+    }
+    public string NeuralNote => NeuralRendering.Describe(s.NeuralRuntimeFolder);
+    public bool NeuralReady => NeuralRendering.Valid(s.NeuralRuntimeFolder);
+    public bool NeuralWhileDriving { get => s.NeuralWhileDriving; set => Set(s.NeuralWhileDriving, value, v => s.NeuralWhileDriving = v); }
+    public string[] NeuralStyles => NeuralRendering.Styles;
+    public int NeuralStyleIndex { get => NeuralRendering.StyleIndex(s.NeuralStyle); set => Set(NeuralRendering.StyleIndex(s.NeuralStyle), value, v => s.NeuralStyle = NeuralRendering.StyleValue(v)); }
+    public int NeuralStrength { get => s.NeuralStrength; set => Set(s.NeuralStrength, value, v => s.NeuralStrength = v); }
+    public int NeuralTone { get => s.NeuralTone; set => Set(s.NeuralTone, value, v => s.NeuralTone = v); }
+    public int NeuralDetail { get => s.NeuralDetail; set => Set(s.NeuralDetail, value, v => s.NeuralDetail = v); }
+    public int NeuralPasses { get => s.NeuralPasses; set => Set(s.NeuralPasses, value, v => s.NeuralPasses = v); }
+    public int NeuralMix { get => s.NeuralMix; set => Set(s.NeuralMix, value, v => s.NeuralMix = v); }
+    public int NeuralResolution { get => s.NeuralResolution; set => Set(s.NeuralResolution, value, v => s.NeuralResolution = v); }
+    public int NeuralFoveation { get => s.NeuralFoveation; set => Set(s.NeuralFoveation, value, v => s.NeuralFoveation = v); }
     public bool SkipIntro { get => s.SkipIntro; set => Set(s.SkipIntro, value, v => s.SkipIntro = v); }
     public bool DetailAllAround { get => s.DetailAllAround; set => Set(s.DetailAllAround, value, v => s.DetailAllAround = v); }
     public bool LargeAddressAware { get => s.LargeAddressAware; set => Set(s.LargeAddressAware, value, v => s.LargeAddressAware = v); }

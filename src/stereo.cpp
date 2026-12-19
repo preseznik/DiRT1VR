@@ -1079,6 +1079,7 @@ template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context,
 // own image (DrawHud).
 uint32_t __fastcall HookRenderPlugin(void* manager, void*, void* plugin) {
     if(flatPhoto && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kOsdRenderReturn) return 0;
+    if(!GetConfig().vr && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kOsdRenderReturn) photo::BeforeHud(ObservedDevice());
     if(eye >= 0 && GetCurrentThreadId() == drawThread && reinterpret_cast<uintptr_t>(_ReturnAddress()) == kOsdRenderReturn) {
         hudManager = manager;
         hudPlugin = plugin;
@@ -1369,7 +1370,7 @@ void Install() noexcept {
     if(!config.vr) {
         // On the monitor only Photo Mode needs the race's drawing: its camera, no HUD or menus,
         // and the scene's culling for its camera.
-        if(!photo::Requested()) return;
+        if(!photo::Hooks()) return;
         if(!HookSite(ForBuild(kUpdateView), "Camera::UpdateViewMatrices", reinterpret_cast<void*>(&HookUpdateView), &realUpdateView) ||
            !HookSite(ForBuild(kUpdateProjection), "Camera::UpdateProjection", reinterpret_cast<void*>(&HookUpdateProjection), &realUpdateProjection) ||
            !HookSite(ForBuild(kRenderPlugin), "PluginManager::Render", reinterpret_cast<void*>(&HookRenderPlugin), &realRenderPlugin) ||

@@ -223,6 +223,17 @@ internal static class GameSession
             start.Environment["DIRT1VR_LOG_DIR"] = logFolder;
             foreach (var name in new[] { "DIRT1VR_SKIP_INTRO", "DIRT1VR_BACKGROUND_PLAY", "DIRT1VR_PHOTO_MODE", "DIRT1VR_PHOTO_JPEG", "DIRT1VR_PHOTO_CROSS", "DIRT1VR_RUMBLE", "DIRT1VR_RUMBLE_ENGINE", "DIRT1VR_RUMBLE_BRAKING", "DIRT1VR_GEARBOX", "DIRT1VR_FFB_WEIGHT", "DIRT1VR_FFB_EFFECTS", "DIRT1VR_DIRECT_START", "DIRT1VR_DIRECT_MODE", "DIRT1VR_DIRECT_IDS", "DIRT1VR_DIRECT_SCAN", "DIRT1VR_DIRECT_DIFFICULTY" }) // on the monitor too
                 if (request.Renderer.TryGetValue(name, out var value)) start.Environment[name] = value;
+            // DLSS 5 (monitor only): the game on D3D9On12, and the helper next to the renderer.
+            var helper = Path.Combine(Path.GetDirectoryName(ProxySource() ?? "")!, NeuralRendering.HelperFile);
+            if (!request.Vr && request.Renderer.ContainsKey("DIRT1VR_NEURAL_RUNTIME") && File.Exists(helper) &&
+                File.Exists(Path.Combine(Path.GetDirectoryName(helper)!, NeuralRendering.ShimFile)))
+            {
+                foreach (var (name, value) in request.Renderer)
+                    if (name.StartsWith("DIRT1VR_NEURAL_", StringComparison.Ordinal)) start.Environment[name] = value;
+                start.Environment["DIRT1VR_NEURAL_HELPER"] = helper;
+                start.Environment["DIRT1VR_D3D9ON12"] = "1";
+                Note("DLSS 5 neural rendering available (the game runs on D3D9On12 for it).");
+            }
             if (request.Vr)
             {
                 start.Environment["DIRT1VR_VR"] = "1";

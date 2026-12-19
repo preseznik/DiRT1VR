@@ -98,7 +98,7 @@ void LogThreadStack(DWORD threadId, const char* why) {
     if(SuspendThread(thread) == DWORD(-1)) { CloseHandle(thread); return; }
     CONTEXT context{};
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-    char text[1600]{};
+    char text[4000]{};
     int used = 0;
     if(GetThreadContext(thread, &context)) {
         auto describe = [&](uintptr_t address) {
@@ -122,7 +122,7 @@ void LogThreadStack(DWORD threadId, const char* why) {
         VirtualQuery(reinterpret_cast<void*>(context.Esp), &region, sizeof region);
         const uintptr_t end = reinterpret_cast<uintptr_t>(region.BaseAddress) + region.RegionSize;
         int found = 0;
-        for(uintptr_t at = context.Esp; at + 4 <= end && found < 40 && used < int(sizeof text) - 80; at += 4) {
+        for(uintptr_t at = context.Esp; at + 4 <= end && found < 110 && used < int(sizeof text) - 80; at += 4) {
             const uintptr_t value = *reinterpret_cast<const uintptr_t*>(at);
             MEMORY_BASIC_INFORMATION target{};
             if(value < 0x10000 || !VirtualQuery(reinterpret_cast<void*>(value), &target, sizeof target) ||

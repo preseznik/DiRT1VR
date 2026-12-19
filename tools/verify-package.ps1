@@ -21,7 +21,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
     $names = $archive.Entries | ForEach-Object { $_.FullName -replace '^[^/]+/', '' }
-    foreach ($required in 'DiRT1VR.exe', 'renderer/d3d9.dll', 'README.md', 'CHANGELOG.md', 'licenses/THIRD-PARTY-NOTICES.txt',
+    foreach ($required in 'DiRT1VR.exe', 'renderer/d3d9.dll', 'renderer/dirt1vr-neural-helper.exe', 'renderer/nvngx.dll_dirt1vr.dll', 'licenses/nr-caller-LICENSE.txt', 'README.md', 'CHANGELOG.md', 'licenses/THIRD-PARTY-NOTICES.txt',
                           'licenses/MinHook-LICENSE.txt', 'licenses/OpenXR-SDK-LICENSE-Apache-2.0.txt', 'licenses/dotnet-LICENSE.txt') {
         if ($names -contains $required) { Pass "zip has $required" } else { Fail "zip lacks $required" }
     }

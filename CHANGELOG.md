@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.16
+
+**DLSS 5 on the monitor (experimental).** NVIDIA's DLSS 5 neural rendering from DiRT2VR, for
+Photo Mode and, if you like, while driving. It needs an NVIDIA RTX card and your own copy of the
+DLSS 5 Neural Rendering runtime (`nvngx_dlssnr.dll`); DiRT 1 VR does not include or download it.
+
+- Launcher: **Drive → DLSS 5 (monitor)**: the runtime folder, while driving, style (Natural,
+  Standard, Cinematic), passes, strength, tone, detail, mix, resolution and foveation.
+- Photo Mode: **N** turns DLSS 5 on or off for the picture, with its settings in a second column of
+  the panel; saved photos are the DLSS 5 picture.
+- While driving: every frame redrawn under the HUD, **F8** opens its panel in the race. Heavy: the
+  frame rate drops a lot.
+- On the monitor only (Launch). Without a runtime, or when the card or runtime refuses, the game
+  keeps its own picture.
+- DiRT on D3D9On12 on the monitor no longer hangs when it quits.
+
 ## 0.2.15
 
 **Photo Mode.** Pause a race and press P (or click the controller's right stick): the race stays

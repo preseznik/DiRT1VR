@@ -2,6 +2,7 @@
 #include "photo_mode.h"
 #include "input_filter.h"
 #include "race_clock.h"
+#include "neural.h"
 #include <dinput.h>
 #include <algorithm>
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <mutex>
 #include <cstring>
 #include <vector>
+#include <string_view>
 #include <objidl.h>
 namespace Gdiplus { using std::min; using std::max; }
 #include <gdiplus.h>
@@ -135,6 +137,39 @@ enum class Row { FieldOfView, Tilt, Speed };
 int RowCount() { return vr ? 1 : 3; }
 Row RowAt(int i) { return vr ? Row::Speed : Row(i); }
 
+// DLSS 5 (neural.cpp; monitor only): N or its panel row in Photo Mode; while driving, the F8 panel.
+bool photoNeural = false;
+neural::State photoNeuralState = neural::State::Off;
+uint64_t sceneKey = 0;
+bool liveEnabled = true;
+std::atomic<bool> drivingPanel{false}, escapeLatched{false};
+int drivingSelected = 0;
+bool NeuralPanel() { return !vr && neural::Configured(); }
+// The panel's rows: the camera's (Photo Mode), then DLSS 5's on/off and its options.
+enum class Kind { Camera, NeuralToggle, NeuralOption };
+struct Entry {
+    Kind kind;
+    int index;
+};
+int EntryCount(bool driving) {
+    const int neuralRows = NeuralPanel() ? 1 + int(neural::Option::Count) : 0;
+    return driving ? neuralRows : RowCount() + neuralRows;
+}
+Entry EntryAt(bool driving, int i) {
+    const int camera = driving ? 0 : RowCount();
+    if(i < camera) return {Kind::Camera, i};
+    if(i == camera) return {Kind::NeuralToggle, 0};
+    return {Kind::NeuralOption, i - camera - 1};
+}
+const wchar_t* NeuralStateText(bool on, neural::State state) {
+    if(!on) return L"Off";
+    switch(state) {
+    case neural::State::On: return L"On";
+    case neural::State::Failed: return L"Unavailable";
+    default: return L"Starting\x2026";
+    }
+}
+
 void ReadMouse(HWND window, float& dx, float& dy) {
     dx = dy = 0;
     if(mouseWindow != window) {
@@ -246,6 +281,7 @@ void End(const char* why) {
     Log("photo mode: off (%s)", why);
 }
 
+void SetPhotoNeural(bool on);
 // Row values
 void Adjust(Row row, int direction) {
     switch(row) {
@@ -253,6 +289,28 @@ void Adjust(Row row, int direction) {
     case Row::Tilt: camera.roll = std::clamp(camera.roll + direction * kPi / 180, -kPi / 4, kPi / 4); break;
     case Row::Speed: speedLevel = std::clamp(speedLevel + direction, 0, int(std::size(kSpeeds)) - 1); break;
     }
+    Touch();
+}
+
+void SetPhotoNeural(bool on) {
+    photoNeural = on;
+    if(!on) {
+        neural::ForgetStill();
+        photoNeuralState = neural::State::Off;
+    }
+    Log("photo mode: DLSS 5 neural rendering %s", on ? "on" : "off");
+    Touch();
+}
+
+void Change(bool driving, int at, int direction) {
+    const Entry e = EntryAt(driving, at);
+    if(e.kind == Kind::Camera) Adjust(RowAt(e.index), direction);
+    else if(e.kind == Kind::NeuralToggle) {
+        if(driving) {
+            liveEnabled = !liveEnabled;
+            Log("neural rendering: while driving %s (the F8 panel)", liveEnabled ? "on" : "off");
+        } else SetPhotoNeural(!photoNeural);
+    } else if(driving ? liveEnabled : photoNeural) neural::Adjust(neural::Option(e.index), direction);
     Touch();
 }
 
@@ -350,6 +408,7 @@ void Update(const float* headPose) {
         SetStatus(L"Back to the starting view.");
     }
     if(pressed('P') || (padEdge & XINPUT_GAMEPAD_A)) SaveRequested();
+    if(NeuralPanel() && pressed('N')) SetPhotoNeural(!photoNeural);
     if(pressed('H') || (padEdge & XINPUT_GAMEPAD_BACK)) {
         panelShown = !shown;
         Touch();
@@ -357,10 +416,11 @@ void Update(const float* headPose) {
     // The panel: Up / Down choose, Left / Right change (the D-pad too while it is shown).
     if(shown) {
         const auto dpad = [&](WORD b) { return (pad.wButtons & b) != 0; };
-        if(upRepeat.Step(held(VK_UP) || dpad(XINPUT_GAMEPAD_DPAD_UP), tick)) { selected = (selected + RowCount() - 1) % RowCount(); Touch(); }
-        if(downRepeat.Step(held(VK_DOWN) || dpad(XINPUT_GAMEPAD_DPAD_DOWN), tick)) { selected = (selected + 1) % RowCount(); Touch(); }
-        if(leftRepeat.Step(held(VK_LEFT) || dpad(XINPUT_GAMEPAD_DPAD_LEFT), tick)) Adjust(RowAt(selected), -1);
-        if(rightRepeat.Step(held(VK_RIGHT) || dpad(XINPUT_GAMEPAD_DPAD_RIGHT), tick)) Adjust(RowAt(selected), 1);
+        const int count = EntryCount(false);
+        if(upRepeat.Step(held(VK_UP) || dpad(XINPUT_GAMEPAD_DPAD_UP), tick)) { selected = (selected + count - 1) % count; Touch(); }
+        if(downRepeat.Step(held(VK_DOWN) || dpad(XINPUT_GAMEPAD_DPAD_DOWN), tick)) { selected = (selected + 1) % count; Touch(); }
+        if(leftRepeat.Step(held(VK_LEFT) || dpad(XINPUT_GAMEPAD_DPAD_LEFT), tick)) Change(false, selected, -1);
+        if(rightRepeat.Step(held(VK_RIGHT) || dpad(XINPUT_GAMEPAD_DPAD_RIGHT), tick)) Change(false, selected, 1);
     }
     wchar_t name[MAX_PATH];
     const unsigned count = screenshot::Saved(name);
@@ -376,11 +436,17 @@ void Update(const float* headPose) {
 } // namespace
 
 bool Requested() noexcept { return requested; }
+bool Hooks() noexcept { return requested || neural::LiveRequested(); }
 
 void Install() noexcept {
     wchar_t value[8]{};
     requested = !(GetEnvironmentVariableW(L"DIRT1VR_PHOTO_MODE", value, 8) && value[0] == L'0');
     vr = GetConfig().vr;
+    neural::Install();
+    if(neural::LiveRequested()) {
+        input::InstallPad();
+        Log("neural rendering: while driving, F8 opens the DLSS 5 panel");
+    }
     if(!requested) {
         Log("photo mode: off (DIRT1VR_PHOTO_MODE=0)");
         return;
@@ -428,6 +494,11 @@ bool Frame(float (&world)[16], float& fov, const float* headPose) noexcept {
     if(!active) return false;
     Rebuild(camera, world);
     if(!vr) fov = camera.fov;
+    uint64_t key = 1469598103934665603ull; // FNV-1a of the camera: the DLSS 5 still is reused while it holds
+    const float parts[] = {camera.position.x, camera.position.y, camera.position.z, camera.forward.x, camera.forward.y, camera.forward.z,
+                           camera.roll, camera.fov};
+    for(const BYTE b : std::string_view(reinterpret_cast<const char*>(parts), sizeof parts)) key = (key ^ b) * 1099511628211ull;
+    sceneKey = key;
     return true;
 }
 
@@ -436,6 +507,16 @@ bool Active() noexcept { return active.load(); }
 bool BlocksDik(unsigned dik) noexcept {
     if(dik >= 256) return false;
     if(active.load()) return true;
+    if(neural::LiveRequested()) {
+        // The DLSS 5 driving panel: F8 always; the arrows and Esc while it is open, and the Esc
+        // that closed it until it is let go.
+        if(dik == DIK_F8) return true;
+        if(drivingPanel.load() && (dik == DIK_UP || dik == DIK_DOWN || dik == DIK_LEFT || dik == DIK_RIGHT || dik == DIK_ESCAPE)) return true;
+        if(dik == DIK_ESCAPE && escapeLatched.load()) {
+            if(Down(VK_ESCAPE)) return true;
+            escapeLatched = false;
+        }
+    }
     if(!holding[dik].load()) return false;
     const UINT vk = MapVirtualKeyW(dik & 0x7F, MAPVK_VSC_TO_VK_EX);
     if(vk && Down(int(vk))) return true;
@@ -453,56 +534,135 @@ bool BlocksPad() noexcept {
     return false;
 }
 
+WORD BlockedPadButtons() noexcept {
+    return drivingPanel.load() ? WORD(XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT) : 0;
+}
+
 bool FreezesDevices() noexcept { return active.load(); }
 bool OwnRead() noexcept { return ownRead; }
 
 bool TakeVrShot() noexcept { return shotWanted.exchange(false); }
 
-// ---- monitor: the photo, then the panel on the picture ----
+// ---- monitor: DLSS 5, the photo, then the panel on the picture ----
 IDirect3DSurface9* panelSurface{};
-unsigned panelSurfaceVersion = 0;
+unsigned panelSurfaceVersion = 0, panelSurfaceWidth = 0, panelSurfaceHeight = 0;
+bool panelSurfaceDriving = false;
 std::vector<BYTE> panelPixels;
+unsigned presentCount = 0, hudFrame = ~0u;
 
 void OnReset() noexcept {
     if(panelSurface) {
         panelSurface->Release();
         panelSurface = nullptr;
     }
+    neural::OnReset();
 }
 
+void BeforeHud(IDirect3DDevice9* device) noexcept {
+    // Once a frame: the scene is finished, the race HUD comes next and stays sharp on top.
+    if(vr || active.load() || !liveEnabled || !neural::LiveRequested() || hudFrame == presentCount) return;
+    hudFrame = presentCount;
+    neural::ApplyLive(device);
+}
+
+namespace {
+unsigned PanelWidth(bool driving) { return driving || !NeuralPanel() ? kWidth : 2 * kWidth - 40; }
+unsigned PanelHeight(bool driving) { return driving ? 640 : kHeight; }
+bool PaintPanel(BYTE* pixels, unsigned width, unsigned height, bool driving) noexcept;
+
+// The DLSS 5 driving panel's keys (F8, arrows, Esc) and D-pad, on the render thread.
+struct {
+    bool f8{}, escape{};
+    WORD pad{};
+} drivingWas;
+void DrivingPanelInput() {
+    const ULONGLONG tick = GetTickCount64();
+    const bool keys = GameWindowInFront() != nullptr;
+    const bool f8 = keys && Down(VK_F8), escape = keys && Down(VK_ESCAPE);
+    if(f8 && !drivingWas.f8) {
+        drivingPanel = !drivingPanel.load();
+        upRepeat = downRepeat = leftRepeat = rightRepeat = {};
+        Touch();
+        Log("neural rendering: the driving panel %s", drivingPanel.load() ? "opens" : "closes");
+    }
+    if(drivingPanel.load() && escape && !drivingWas.escape) {
+        drivingPanel = false;
+        escapeLatched = true;
+        Touch();
+    }
+    drivingWas.f8 = f8;
+    drivingWas.escape = escape;
+    if(!drivingPanel.load()) return;
+    XINPUT_GAMEPAD pad{};
+    input::ReadPads(pad);
+    const auto dpad = [&](WORD b) { return (pad.wButtons & b) != 0; };
+    const int count = EntryCount(true);
+    if(upRepeat.Step((keys && Down(VK_UP)) || dpad(XINPUT_GAMEPAD_DPAD_UP), tick)) { drivingSelected = (drivingSelected + count - 1) % count; Touch(); }
+    if(downRepeat.Step((keys && Down(VK_DOWN)) || dpad(XINPUT_GAMEPAD_DPAD_DOWN), tick)) { drivingSelected = (drivingSelected + 1) % count; Touch(); }
+    if(leftRepeat.Step((keys && Down(VK_LEFT)) || dpad(XINPUT_GAMEPAD_DPAD_LEFT), tick)) Change(true, drivingSelected, -1);
+    if(rightRepeat.Step((keys && Down(VK_RIGHT)) || dpad(XINPUT_GAMEPAD_DPAD_RIGHT), tick)) Change(true, drivingSelected, 1);
+    static neural::State shown = neural::State::Off;
+    if(neural::LiveState() != shown) {
+        shown = neural::LiveState();
+        Touch();
+    }
+}
+} // namespace
+
 void BeforePresent(IDirect3DDevice9* device) noexcept {
-    if(!device || vr || !active.load()) return;
-    if(flatShotWanted) {
+    ++presentCount;
+    if(!device || vr) return;
+    const bool photo = active.load();
+    if(!photo && neural::LiveRequested()) DrivingPanelInput();
+    else if(photo) drivingPanel = false;
+    const bool driving = !photo && drivingPanel.load();
+    if(photo && photoNeural) {
+        const neural::State state = neural::ApplyStill(device, sceneKey);
+        if(state != photoNeuralState) {
+            photoNeuralState = state;
+            Touch();
+            if(state == neural::State::Failed) SetStatus(L"DLSS 5 is unavailable here (see neural-helper.log).");
+        }
+    }
+    if(photo && flatShotWanted) {
         flatShotWanted = false;
         if(!screenshot::TakeFlat(device)) SetStatus(L"The photo could not be saved (see the log).");
     }
-    if(!panelShown.load()) return;
+    if(!(photo && panelShown.load()) && !driving) return;
     IDirect3DSurface9* back{};
     if(FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) return;
     D3DSURFACE_DESC desc{};
     back->GetDesc(&desc);
+    const unsigned width = PanelWidth(driving), height = PanelHeight(driving);
+    if(panelSurface && (panelSurfaceWidth != width || panelSurfaceHeight != height)) {
+        panelSurface->Release();
+        panelSurface = nullptr;
+    }
     if(!panelSurface) {
-        if(FAILED(device->CreateRenderTarget(kWidth, kHeight, desc.Format, D3DMULTISAMPLE_NONE, 0, TRUE, &panelSurface, nullptr))) {
+        if(FAILED(device->CreateRenderTarget(width, height, desc.Format, D3DMULTISAMPLE_NONE, 0, TRUE, &panelSurface, nullptr))) {
             static unsigned told = 0;
             if(++told <= 3) Log("photo mode: no panel surface (format %d)", int(desc.Format));
             back->Release();
             return;
         }
         panelSurfaceVersion = 0;
+        panelSurfaceWidth = width;
+        panelSurfaceHeight = height;
     }
-    if(panelSurfaceVersion != version.load()) {
+    if(panelSurfaceVersion != version.load() || panelSurfaceDriving != driving) {
         panelSurfaceVersion = version.load();
-        panelPixels.assign(size_t(kWidth) * kHeight * 4, 0);
+        panelSurfaceDriving = driving;
+        panelPixels.assign(size_t(width) * height * 4, 0);
         D3DLOCKED_RECT locked{};
-        if(Paint(panelPixels.data()) && SUCCEEDED(panelSurface->LockRect(&locked, nullptr, 0))) {
-            for(unsigned y = 0; y < kHeight; ++y)
-                memcpy(static_cast<BYTE*>(locked.pBits) + size_t(y) * locked.Pitch, &panelPixels[size_t(y) * kWidth * 4], kWidth * 4);
+        if(PaintPanel(panelPixels.data(), width, height, driving) && SUCCEEDED(panelSurface->LockRect(&locked, nullptr, 0))) {
+            for(unsigned y = 0; y < height; ++y)
+                memcpy(static_cast<BYTE*>(locked.pBits) + size_t(y) * locked.Pitch, &panelPixels[size_t(y) * width * 4], size_t(width) * 4);
             panelSurface->UnlockRect();
         }
     }
-    // On the right, at most 70 % of the picture's height.
-    const float scale = (std::min)(1.0f, desc.Height * 0.7f / kHeight);
-    const LONG w = LONG(kWidth * scale), h = LONG(kHeight * scale), margin = LONG(desc.Height * 0.04f);
+    // On the right, at most 70 % of the picture's height (and 60 % of its width).
+    const float scale = (std::min)({1.0f, desc.Height * 0.7f / kHeight, desc.Width * 0.6f / width});
+    const LONG w = LONG(width * scale), h = LONG(height * scale), margin = LONG(desc.Height * 0.04f);
     const RECT to{LONG(desc.Width) - w - margin, margin, LONG(desc.Width) - margin, margin + h};
     if(FAILED(device->StretchRect(panelSurface, nullptr, back, &to, D3DTEXF_LINEAR))) {
         static unsigned told = 0;
@@ -514,21 +674,25 @@ void BeforePresent(IDirect3DDevice9* device) noexcept {
 bool PanelShown() noexcept { return active.load() && panelShown.load(); }
 unsigned Version() noexcept { return version.load(); }
 
-bool Paint(BYTE* pixels) noexcept {
+bool Paint(BYTE* pixels) noexcept { return PaintPanel(pixels, kWidth, kHeight, false); }
+
+namespace {
+bool PaintPanel(BYTE* pixels, unsigned width, unsigned height, bool driving) noexcept {
     using namespace Gdiplus;
     if(!gdiplusReady) {
         GdiplusStartupInput startup;
         if(GdiplusStartup(&gdiplusToken, &startup, nullptr) != Ok) return false;
         gdiplusReady = true;
     }
-    Bitmap bitmap(INT(kWidth), INT(kHeight), INT(kWidth * 4), PixelFormat32bppPARGB, pixels);
+    Bitmap bitmap(INT(width), INT(height), INT(width * 4), PixelFormat32bppPARGB, pixels);
     if(bitmap.GetLastStatus() != Ok) return false;
     Graphics g(&bitmap);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
     g.Clear(Color(255, 24, 26, 30));
     const Color accentColor(255, 240, 150, 40);
-    SolidBrush white(Color(255, 236, 240, 246)), grey(Color(255, 150, 156, 166)), accent(accentColor), highlight(Color(255, 60, 48, 30));
+    SolidBrush white(Color(255, 236, 240, 246)), grey(Color(255, 150, 156, 166)), accent(accentColor), highlight(Color(255, 60, 48, 30)),
+        dimmed(Color(255, 96, 100, 108));
     Font title(L"Segoe UI", 44, FontStyleBold, UnitPixel), group(L"Segoe UI", 26, FontStyleBold, UnitPixel),
         normal(L"Segoe UI", 30, FontStyleRegular, UnitPixel), bold(L"Segoe UI", 30, FontStyleBold, UnitPixel),
         fine(L"Segoe UI", 23, FontStyleRegular, UnitPixel);
@@ -537,25 +701,50 @@ bool Paint(BYTE* pixels) noexcept {
     auto text = [&](const wchar_t* s, float x, float y, float w, float h, Font& font, Brush& brush, const StringFormat* format = nullptr) {
         g.DrawString(s, -1, &font, RectF(x, y, w, h), format, &brush);
     };
+    auto row = [&](float x, float y, bool chosen, const wchar_t* name, const wchar_t* value, bool dim) {
+        if(chosen) {
+            g.FillRectangle(&highlight, x - 12, y - 2, 592.f, 42.f);
+            Pen bar(accentColor, 6);
+            g.DrawLine(&bar, x - 9, y, x - 9, y + 38);
+        }
+        text(name, x + 20, y, 360, 44, chosen ? bold : normal, dim ? dimmed : white);
+        text(value, x + 294, y, 270, 44, chosen ? bold : normal, dim ? dimmed : chosen ? accent : white, &right);
+    };
+    // DLSS 5: the on/off row and the options, from (x, y).
+    auto neuralRows = [&](float x, float y, int first, int chosen, bool on, neural::State state) {
+        row(x, y, chosen == first, L"Neural rendering", NeuralStateText(on, state), false);
+        y += 44;
+        for(int i = 0; i < int(neural::Option::Count); ++i) {
+            const wchar_t* label{};
+            wchar_t value[32];
+            bool dim{};
+            neural::Describe(neural::Option(i), label, value, dim);
+            row(x, y, chosen == first + 1 + i, label, value, dim || !on);
+            y += 44;
+        }
+        return y;
+    };
     std::lock_guard guard(panelLock);
+    if(driving) {
+        text(L"DLSS 5", 36, 24, 570, 60, title, white);
+        text(L"While driving", 36, 100, 570, 36, group, accent);
+        float y = neuralRows(36, 138, 0, drivingSelected, liveEnabled, neural::LiveState()) + 14;
+        text(L"\x2191 \x2193 / D-pad  choose      \x2190 \x2192  change", 36, y, 580, 34, fine, grey);
+        text(L"F8 or Esc  close (the race goes on)", 36, y + 33, 580, 34, fine, grey);
+        return g.GetLastStatus() == Ok;
+    }
     text(L"PHOTO MODE", 36, 24, 570, 60, title, white);
     float y = 100;
     text(L"Camera", 36, y, 570, 36, group, accent);
     y += 38;
     wchar_t value[48];
     for(int i = 0; i < RowCount(); ++i) {
-        const Row row = RowAt(i);
-        if(i == selected) {
-            g.FillRectangle(&highlight, 24.f, y - 2, 592.f, 42.f);
-            Pen bar(accentColor, 6);
-            g.DrawLine(&bar, 27.f, y, 27.f, y + 38);
-        }
-        const wchar_t* name = row == Row::FieldOfView ? L"Field of view" : row == Row::Tilt ? L"Tilt" : L"Move speed";
-        if(row == Row::FieldOfView) swprintf_s(value, L"%.0f\x00B0", camera.fov);
-        else if(row == Row::Tilt) swprintf_s(value, L"%+.0f\x00B0", std::fabs(camera.roll) < 0.008f ? 0.0f : camera.roll * 180 / kPi);
+        const Row r = RowAt(i);
+        const wchar_t* name = r == Row::FieldOfView ? L"Field of view" : r == Row::Tilt ? L"Tilt" : L"Move speed";
+        if(r == Row::FieldOfView) swprintf_s(value, L"%.0f\x00B0", camera.fov);
+        else if(r == Row::Tilt) swprintf_s(value, L"%+.0f\x00B0", std::fabs(camera.roll) < 0.008f ? 0.0f : camera.roll * 180 / kPi);
         else swprintf_s(value, L"\x00D7%g", double(kSpeeds[speedLevel]));
-        text(name, 56, y, 360, 44, i == selected ? bold : normal, white);
-        text(value, 330, y, 270, 44, i == selected ? bold : normal, i == selected ? accent : white, &right);
+        row(36, y, i == selected, name, value, false);
         y += 44;
     }
     y += 14;
@@ -597,7 +786,16 @@ bool Paint(BYTE* pixels) noexcept {
     text(L"Photos go to Pictures\\DiRT 1 VR.", 36, y, 580, 34, fine, grey);
     y += 40;
     if(status[0]) text(status, 36, y, 580, 70, fine, white);
+    if(NeuralPanel()) {
+        const float x = float(kWidth) - 4;
+        text(L"DLSS 5", x, 24, 570, 60, title, white);
+        text(L"Neural rendering (N)", x, 100, 570, 36, group, accent);
+        const float end = neuralRows(x, 138, RowCount(), selected, photoNeural, photoNeuralState) + 14;
+        text(L"The look applies to the photos you save.", x, end, 580, 34, fine, grey);
+        text(L"Style and resolution changes restart it.", x, end + 33, 580, 34, fine, grey);
+    }
     return g.GetLastStatus() == Ok;
 }
+} // namespace
 
 } // namespace dirt1vr::photo

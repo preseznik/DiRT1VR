@@ -39,6 +39,12 @@ internal sealed class MainForm : Form
     private readonly CheckBox photoJpeg = new() { Text = "Save as JPEG (100 % quality, about half the size of a PNG)", AutoSize = true };
     private readonly CheckBox photoCross = new() { Text = "Save VR photos cross-eyed (right eye on the left)", AutoSize = true };
     private readonly Button openPhotos = new() { Text = "Open photos folder", AutoSize = true };
+    private readonly TextBox neuralFolder = new() { Dock = DockStyle.Fill };
+    private readonly Label neuralNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0) };
+    private readonly CheckBox neuralLive = new() { Text = "Also while driving (heavy on the graphics card, one frame of delay)", AutoSize = true };
+    private readonly ComboBox neuralStyle = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly ValueSlider neuralStrength = new(0, 200, 10, "%"), neuralTone = new(0, 200, 10, "%"), neuralDetail = new(0, 200, 10, "%"),
+        neuralPasses = new(1, 3, 1, ""), neuralMix = new(0, 100, 10, "%"), neuralResolution = new(50, 100, 10, "%"), neuralFoveation = new(0, 80, 10, "%");
     private readonly CheckBox detailAllAround = new() { Text = "Trackside detail all around (where you look, not only ahead)", AutoSize = true };
     private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
     private readonly CheckBox hideDriver = new() { Text = "Hide the driver in VR", AutoSize = true };
@@ -77,7 +83,7 @@ internal sealed class MainForm : Form
     // The pages (tabs) and the sections on each; the simple view is the last, without a tab.
     private static readonly (string Title, string[] Sections)[] Pages =
     [
-        ("Drive", ["Game", "Game profiles", "Direct start", "Photos"]),
+        ("Drive", ["Game", "Game profiles", "Direct start", "Photos", "DLSS 5 (monitor)"]),
         ("VR", ["VR runtime", "VR view"]),
         ("HUD & screens", ["Race HUD", "Menu screen", "Seat positions"]),
         ("Controls", ["Controls", "Telemetry"]),
@@ -381,6 +387,43 @@ internal sealed class MainForm : Form
         Span(photoTable, openPhotos, "Pictures\\DiRT 1 VR, in Explorer.");
         openPhotos.Click += (_, _) => { if (LauncherState.OpenPhotos() is { } problem) status.Text = problem; };
 
+        // DLSS 5 (monitor)
+        var neuralTable = Table();
+        Span(neuralTable, new Label { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(640, 0),
+            Text = "Experimental: NVIDIA's DLSS 5 neural rendering for a neural-rendered look in Photo Mode (N) and, if you like, while driving (F8 opens its panel). Needs an NVIDIA RTX card and your own copy of the runtime; DiRT 1 VR does not include or download it. On the monitor only (Launch), not in VR." });
+        var neuralBrowse = new Button { Text = "Browse…", AutoSize = true };
+        var neuralRow = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
+        neuralRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        neuralRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        neuralRow.Controls.Add(neuralFolder, 0, 0);
+        neuralRow.Controls.Add(neuralBrowse, 1, 0);
+        Row(neuralTable, "Runtime folder", neuralRow, "The folder with nvngx_dlssnr.dll (NVIDIA's DLSS 5 Neural Rendering runtime). Empty: off.");
+        Span(neuralTable, neuralNote);
+        Span(neuralTable, neuralLive, "Processes each race frame; the race HUD is drawn on top, sharp. F8 opens a panel to turn it off or change the look without leaving the race.");
+        neuralStyle.Items.AddRange(NeuralRendering.Styles);
+        Row(neuralTable, "Style", neuralStyle, "Natural (default), Standard or Cinematic.");
+        Row(neuralTable, "Strength", neuralStrength, "How strongly the neural look is applied.");
+        Row(neuralTable, "Local tone", neuralTone, "Local contrast and lighting changes.");
+        Row(neuralTable, "Local detail", neuralDetail, "Fine texture detail.");
+        Row(neuralTable, "Passes", neuralPasses, "Each extra pass runs the effect again on its own result: stronger and more stylised, another full pass of GPU time.");
+        Row(neuralTable, "Mix with original", neuralMix, "Blends the result with the game's own picture; lower for a subtler look.");
+        Row(neuralTable, "Resolution", neuralResolution, "Runs the effect on a smaller picture and adds its changes to the full-resolution frame: faster, the look gets softer.");
+        Row(neuralTable, "Foveated centre", neuralFoveation, "0: off. 30-80 % of the width and height kept at full resolution in the centre while the edges use the Resolution above (only below 100 %).");
+        void ShowNeural()
+        {
+            neuralNote.Text = NeuralRendering.Describe(neuralFolder.Text);
+            var ready = NeuralRendering.Valid(neuralFolder.Text);
+            foreach (Control c in new Control[] { neuralLive, neuralStyle, neuralStrength, neuralTone, neuralDetail, neuralPasses, neuralMix, neuralResolution, neuralFoveation })
+                c.Enabled = ready;
+        }
+        neuralFolder.TextChanged += (_, _) => ShowNeural();
+        neuralBrowse.Click += (_, _) =>
+        {
+            using var dialog = new FolderBrowserDialog { Description = "Choose the folder with nvngx_dlssnr.dll", UseDescriptionForTitle = true };
+            if (Directory.Exists(neuralFolder.Text)) dialog.InitialDirectory = neuralFolder.Text;
+            if (dialog.ShowDialog(this) == DialogResult.OK) neuralFolder.Text = dialog.SelectedPath;
+        };
+
         // Telemetry
         var telemetryTable = Table();
         Span(telemetryTable, telemetryOn, "DiRT's own telemetry output (Codemasters \"motion\" UDP), which the game has no menu for. Kept in the game's settings, in VR and on the monitor.");
@@ -494,7 +537,7 @@ internal sealed class MainForm : Form
         foreach (var (title, body) in new (string, Control)[]
                  {
                      ("Game", game), ("VR runtime", runtimeTable), ("VR view", view), ("Race HUD", hud), ("Menu screen", screen),
-                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Photos", photoTable), ("Game profiles", gameProfiles), ("Direct start", directTable), ("Settings profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
+                     ("Seat positions", seatTable), ("Controls", controls), ("Telemetry", telemetryTable), ("Photos", photoTable), ("DLSS 5 (monitor)", neuralTable), ("Game profiles", gameProfiles), ("Direct start", directTable), ("Settings profiles", profileTable), ("Logs", logs), ("Updates", updates), ("Launcher", lookTable),
                  })
         {
             body.Dock = DockStyle.Fill;
@@ -871,6 +914,16 @@ internal sealed class MainForm : Form
         photoMode.Checked = settings.PhotoMode;
         photoJpeg.Checked = settings.PhotoJpeg;
         photoCross.Checked = settings.PhotoCross;
+        neuralFolder.Text = settings.NeuralRuntimeFolder ?? "";
+        neuralLive.Checked = settings.NeuralWhileDriving;
+        neuralStyle.SelectedIndex = NeuralRendering.StyleIndex(settings.NeuralStyle);
+        neuralStrength.Value = settings.NeuralStrength;
+        neuralTone.Value = settings.NeuralTone;
+        neuralDetail.Value = settings.NeuralDetail;
+        neuralPasses.Value = settings.NeuralPasses;
+        neuralMix.Value = settings.NeuralMix;
+        neuralResolution.Value = settings.NeuralResolution;
+        neuralFoveation.Value = settings.NeuralFoveation;
         detailAllAround.Checked = settings.DetailAllAround;
         ShowDirectStart();
         ShowGameProfiles(null);
@@ -957,6 +1010,16 @@ internal sealed class MainForm : Form
         settings.PhotoMode = photoMode.Checked;
         settings.PhotoJpeg = photoJpeg.Checked;
         settings.PhotoCross = photoCross.Checked;
+        settings.NeuralRuntimeFolder = string.IsNullOrWhiteSpace(neuralFolder.Text) ? null : neuralFolder.Text.Trim();
+        settings.NeuralWhileDriving = neuralLive.Checked;
+        settings.NeuralStyle = NeuralRendering.StyleValue(Math.Max(0, neuralStyle.SelectedIndex));
+        settings.NeuralStrength = neuralStrength.Value;
+        settings.NeuralTone = neuralTone.Value;
+        settings.NeuralDetail = neuralDetail.Value;
+        settings.NeuralPasses = neuralPasses.Value;
+        settings.NeuralMix = neuralMix.Value;
+        settings.NeuralResolution = neuralResolution.Value;
+        settings.NeuralFoveation = neuralFoveation.Value;
         settings.DetailAllAround = detailAllAround.Checked;
         CollectDirectStart();
         settings.SteadyCockpit = steadyCockpit.Checked;

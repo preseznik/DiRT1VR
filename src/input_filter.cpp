@@ -125,7 +125,7 @@ DWORD WINAPI HookGetState(DWORD user, XINPUT_STATE* state) {
         state->Gamepad = {};
         return result;
     }
-    const WORD blocked = panel::BlockedPadButtons(state->Gamepad.wButtons);
+    const WORD blocked = WORD(panel::BlockedPadButtons(state->Gamepad.wButtons) | (state->Gamepad.wButtons & photo::BlockedPadButtons()));
     if(blocked) {
         state->Gamepad.wButtons &= WORD(~blocked);
         static unsigned logged = 0; // each button once
