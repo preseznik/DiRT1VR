@@ -111,9 +111,9 @@ internal static class GameSession
             foreach (var line in leftovers) Note("  " + line);
         }
         var build = GameInstall.KnownBuild(game, out var hash);
-        Note($"{GameInstall.ExeName} sha256 {hash}: {build ?? "unknown build"}");
+        Note($"{GameInstall.ExeName} sha256 {hash}: {build ?? "unknown build"}" + (build is null ? $", FileVersion {GameInstall.TryFileVersion(game) ?? "none"}" : ""));
         if (build is null && request.Vr)
-            throw new IOException($"This {GameInstall.ExeName} is not a build DiRT 1 VR knows (it needs version 1.2.0.0, patch 1.21). Update the game, or play without VR.");
+            throw new IOException(GameInstall.UnknownBuildText(game).Replace(" Launch works without VR.", " Or play without VR."));
 
         if (request.Vr)
         {

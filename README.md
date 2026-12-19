@@ -169,8 +169,10 @@ for one start.
   attach both when you report the problem. The newest 3 reports are kept.
 - **"Another d3d9.dll is in the game folder".** Another mod (ReShade, an FPS limiter, a wrapper)
   uses the same file. Move it out while you play in VR; the launcher never overwrites it.
-- **"This DiRT.exe is not a build DiRT 1 VR knows".** VR needs DiRT 1.2.0.0 with patch 1.21 (the SHA-256 above).
-  Launch still starts other builds without VR.
+- **"This DiRT.exe is not a build DiRT 1 VR knows" / "older than the one DiRT 1 VR needs".** VR needs DiRT 1.2.0.0
+  with patch 1.21 (the SHA-256 above), unmodified. A 1.0 or 1.1 `DiRT.exe` (the original disc release, often
+  StarForce-protected) is brought there by Codemasters' patches 1.2 and then 1.21. No-CD or otherwise modified
+  executables are not supported. Launch still starts other builds without VR.
 - **The game crashed or the PC lost power during a session.** Open the launcher and click
   **Restore original files** (launching again also does it). It puts back `DiRT.exe`, takes out
   `d3d9.dll` and restores the game's resolution setting.

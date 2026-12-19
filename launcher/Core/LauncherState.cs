@@ -25,7 +25,7 @@ internal static partial class LauncherState
         {
             var name = GameInstall.KnownBuild(game, out _);
             return new(true, name is not null,
-                name is not null ? $"DiRT {name}: supported." : "This DiRT.exe is not a build DiRT 1 VR knows. It needs version 1.2.0.0 (patch 1.21). Launch works without VR.",
+                name is not null ? $"DiRT {name}: supported." : GameInstall.UnknownBuildText(game),
                 pending);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

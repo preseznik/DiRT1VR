@@ -15,6 +15,9 @@ DLSS 5 Neural Rendering runtime (`nvngx_dlssnr.dll`); DiRT 1 VR does not include
 - On the monitor only (Launch). Without a runtime, or when the card or runtime refuses, the game
   keeps its own picture.
 - DiRT on D3D9On12 on the monitor no longer hangs when it quits.
+- Launcher: a DiRT.exe older than 1.2.0.0 (the 1.0 / 1.1 disc release) now says its version and
+  that Codemasters' patches 1.2 and 1.21 bring it to the build VR needs; the session log notes the
+  FileVersion of any unknown build.
 
 ## 0.2.15
 

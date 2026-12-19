@@ -138,6 +138,36 @@ internal static class GameInstall
         return LaaBuilds.TryGetValue(hash, out var original) && KnownBuilds.TryGetValue(original, out var laaName) ? laaName + ", Large Address Aware" : null;
     }
 
+    // DiRT.exe's FileVersion as dotted numbers ("1.1.0.1"), or null when it has none.
+    public static string? FileVersion(string folder)
+    {
+        var raw = FileVersionInfo.GetVersionInfo(ExePath(folder)).FileVersion;
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var parts = raw.Split([',', '.'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 0 && parts.All(part => part.All(char.IsAsciiDigit)) ? string.Join('.', parts) : raw.Trim();
+    }
+
+    public static string? TryFileVersion(string folder)
+    {
+        try { return FileVersion(folder); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    // Why an unknown DiRT.exe gets no VR, and what to do about it. Release 1.0 and patch 1.1 builds
+    // (FileVersion 1.0.x / 1.1.x, StarForce-protected or not) are older than the one the renderer
+    // knows: Codemasters' patches bring them to 1.2.0.0.
+    public static string UnknownBuildText(string folder)
+    {
+        string? version = null;
+        try { version = FileVersion(folder); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        var older = version is not null && Version.TryParse(version, out var parsed) && parsed < new Version(1, 2);
+        if (older)
+            return $"This DiRT.exe is version {version}, older than the one DiRT 1 VR needs (1.2.0.0, patch 1.21). " +
+                   "Install Codemasters' DiRT patches 1.2 and then 1.21 to play in VR. Launch works without VR.";
+        return $"This DiRT.exe{(version is null ? "" : $" (version {version})")} is not a build DiRT 1 VR knows. " +
+               "It needs version 1.2.0.0 (patch 1.21), unmodified. Launch works without VR.";
+    }
+
     public static bool IsRunning(string folder)
     {
         var exe = Path.GetFullPath(ExePath(folder));
