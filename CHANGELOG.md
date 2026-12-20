@@ -2,7 +2,7 @@
 
 ## 0.2.21
 
-- **Clean up…** (Settings → Logs, after GRID2VR's cleanup): lists what DiRT 1 VR left behind and no
+- **Clean up…** (Setup → Logs): lists what DiRT 1 VR left behind and no
   longer needs, with its size, and moves only what you tick to the Recycle Bin. That is downloaded
   installers of this version or older (checked against their download), unfinished downloads, session
   logs older than the newest five, crash dumps (not ticked), the record of an unfinished session whose
@@ -61,7 +61,7 @@
 
 ## 0.2.16
 
-**DLSS 5 on the monitor (experimental).** NVIDIA's DLSS 5 neural rendering from DiRT2VR, for
+**DLSS 5 on the monitor (experimental).** NVIDIA's DLSS 5 neural rendering, for
 Photo Mode and, if you like, while driving. It needs an NVIDIA RTX card and your own copy of the
 DLSS 5 Neural Rendering runtime (`nvngx_dlssnr.dll`); DiRT 1 VR does not include or download it.
 
