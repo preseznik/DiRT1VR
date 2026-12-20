@@ -2,6 +2,9 @@
 
 ## 0.2.18
 
+- **VR no longer crashes after the DiRT logo on a first start or with fullscreen on.** A new install (no
+  hardwaresettings folder yet) starts DiRT in fullscreen at 800x600, and in VR that left the game without
+  a 3D device: it crashed before the menus. In VR the game now always runs in a window.
 - Launcher: the build VR needs is named for what it is, 1.2.0.0 as patch **1.22** leaves it (without
   StarForce). A 1.2.0.0 still wrapped in StarForce (patch 1.2 or 1.21) is recognised, and the launcher says
   to install 1.21 and 1.22 on top; older builds are told to install 1.2, 1.21 and 1.22.

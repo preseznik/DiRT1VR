@@ -19,11 +19,15 @@ namespace {
 
 constexpr build::Site kReadWidth[build::Count] = {{0x43E65F, "e8 4c f8 2e 00 8d 4c 24 38"}};
 constexpr build::Site kReadHeight[build::Count] = {{0x43E699, "e8 12 f8 2e 00 8d 4c 24 38"}};
+// graphics_card/resolution fullscreen, read through XmlNode::ReadBool (0x72DE30, thiscall(name, bool* out), ret 8).
+constexpr build::Site kReadFullscreen[build::Count] = {{0x43E625, "e8 06 f8 2e 00 8d 4c 24 38"}};
+constexpr uintptr_t kReadBool = 0x72DE30;
 constexpr uintptr_t kReadInt = 0x72DEB0;
 constexpr build::Site kSetDisplay[build::Count] = {{0x43E824, "e8 27 88 49 00 8b 44 24 24"}};
 constexpr uintptr_t kSetDisplayTarget = 0x8D7050;
 
 using ReadIntFn = bool(__fastcall*)(void* node, void* edx, const char* name, int* out);
+using ReadBoolFn = bool(__fastcall*)(void* node, void* edx, const char* name, bool* out);
 
 bool Override(int* out, bool width) {
     UINT eyeWidth = 0, eyeHeight = 0;
@@ -45,6 +49,19 @@ bool __fastcall ReadWidth(void* node, void*, const char* name, int* out) {
 bool __fastcall ReadHeight(void* node, void*, const char* name, int* out) {
     const bool read = reinterpret_cast<ReadIntFn>(kReadInt)(node, nullptr, name, out);
     return Override(out, false) || read;
+}
+
+// Fullscreen in VR: the game looks for a fullscreen mode at the eye size and, finding none it can use,
+// goes on without a device and crashes (0x442B22) before the menus. That is the setting a first start
+// writes (fullscreen="true" at 800x600), so in VR the game always runs in a window (the monitor shows
+// the mirror either way).
+bool __fastcall ReadFullscreen(void* node, void*, const char* name, bool* out) {
+    const bool read = reinterpret_cast<ReadBoolFn>(kReadBool)(node, nullptr, name, out);
+    if(out && *out) {
+        *out = false;
+        Log("eye resolution: fullscreen in the settings, a window used in VR");
+    }
+    return read;
 }
 
 using SetDisplayFn = void(__fastcall*)(void* settings, void* edx, int width, int height, float pixelAspect);
@@ -87,6 +104,10 @@ void Install() noexcept {
     }
     const bool ok = PointCall(*width, reinterpret_cast<void*>(&ReadWidth)) && PointCall(*height, reinterpret_cast<void*>(&ReadHeight));
     Log("eye resolution: settings reader %s", ok ? "redirected" : "could not be changed");
+    if(const build::Site* fullscreen = ForBuild(kReadFullscreen); fullscreen && build::Matches(*fullscreen))
+        Log("eye resolution: fullscreen setting %s", PointCall(*fullscreen, reinterpret_cast<void*>(&ReadFullscreen)) ? "read as windowed" : "could not be changed");
+    else
+        Log("eye resolution: the fullscreen read is not as expected; a fullscreen setting may stop VR");
 }
 
 } // namespace dirt1vr::eye_resolution
