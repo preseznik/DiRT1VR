@@ -53,6 +53,47 @@ internal static class Ask
         return (box.Text.Trim(), choices[Math.Max(0, picked)].Start);
     }
 
+    // Clean up: what DiRT 1 VR no longer needs, each with a tick; null when cancelled.
+    public static List<CleanupItem>? Cleanup(Window owner, CleanupPlan plan)
+    {
+        var boxes = new List<(CheckBox Box, CleanupItem Item)>();
+        var total = new TextBlock { Margin = new Thickness(0, 8, 0, 0), Opacity = 0.75 };
+        void Count() => total.Text = LauncherState.CleanupTotal(boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Item));
+        if (plan.Items.Count == 0)
+        {
+            Dialog(owner, "Clean up", "OK", "Close", body =>
+            {
+                body.Children.Add(Question(LauncherState.CleanupNothing));
+                foreach (var note in plan.Notes) body.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, MaxWidth = 500, Margin = new Thickness(0, 8, 0, 0), Opacity = 0.75 });
+            }, null);
+            return null;
+        }
+        var ok = Dialog(owner, "Clean up", "Move to Recycle Bin", "Cancel", body =>
+        {
+            body.Children.Add(Question(LauncherState.CleanupIntro));
+            var list = new StackPanel();
+            foreach (var item in plan.Items)
+            {
+                var box = new CheckBox
+                {
+                    IsChecked = item.Ticked, Margin = new Thickness(0, 4, 0, 4),
+                    Content = new TextBlock { Text = $"{item.What} ({item.Size})\n{item.Path}", TextWrapping = TextWrapping.Wrap, MaxWidth = 460 },
+                    ToolTip = item.Path,
+                };
+                System.Windows.Automation.AutomationProperties.SetName(box, item.What);
+                box.Checked += (_, _) => Count();
+                box.Unchecked += (_, _) => Count();
+                boxes.Add((box, item));
+                list.Children.Add(box);
+            }
+            body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 10, 0, 0) });
+            body.Children.Add(total);
+            foreach (var note in plan.Notes) body.Children.Add(new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, MaxWidth = 500, Margin = new Thickness(0, 8, 0, 0), Opacity = 0.75 });
+            Count();
+        }, null);
+        return ok ? boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Item).ToList() : null;
+    }
+
     private static TextBlock Question(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 15, MaxWidth = 500, HorizontalAlignment = HorizontalAlignment.Left };
 
     private static bool Dialog(Window owner, string title, string yes, string no, Action<StackPanel> fill, Control? focus)

@@ -30,7 +30,7 @@ internal static class GameProfiles
 
     // DIRT1VR_GAME_PROFILES: another folder, for tests.
     public static string Root => Environment.GetEnvironmentVariable("DIRT1VR_GAME_PROFILES") is { Length: > 0 } other ? other
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "game-profiles");
+        : Path.Combine(AppData.Root, "game-profiles");
     private static string Backups => Path.Combine(Root, "backups");
     private static string StatePath => Path.Combine(Root, "state.json");
 

@@ -16,7 +16,7 @@ internal sealed record SeatPosition(string Car, double RightCm, double UpCm, dou
 
 internal static class SeatPositions
 {
-    public static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "seats.txt");
+    public static string PathName => Path.Combine(AppData.Root, "seats.txt");
     private static string LegacyPath => Path.Combine(Path.GetDirectoryName(PathName)!, "seat.txt");
     private const string Header = "# DiRT 1 VR seat positions: car, then cm right, up, back of the game's camera. Car * is for all cars.";
 

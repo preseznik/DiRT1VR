@@ -21,7 +21,7 @@ internal sealed record SessionJournal(string Game, DateTime StartedUtc, bool Vr,
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "sessions");
+    public static string Folder => Path.Combine(AppData.Root, "sessions");
 
     public static string PathFor(string game)
     {

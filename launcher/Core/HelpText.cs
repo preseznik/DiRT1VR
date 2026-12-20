@@ -30,7 +30,9 @@ internal static class HelpText
         "  The view is off to one side: look ahead and press Ctrl+Delete; move the seat with Tab or Ctrl+numpad.\r\n" +
         "  Low frame rate: lower the eye resolution under VR view and check the numbers with Ctrl+F.\r\n" +
         "  After a crash or a power cut, click Restore original files (launching again also restores first).\r\n" +
-        "  Open logs shows the newest session's launcher.log and proxy.log; turn on Diagnostic logging for a bug report.\r\n";
+        "  Open logs shows the newest session's launcher.log and proxy.log; turn on Diagnostic logging for a bug report.\r\n" +
+        "  Clean up… lists what DiRT 1 VR left behind and no longer needs (older logs, downloaded installers, a session's leftovers)\r\n" +
+        "  and moves what you tick to the Recycle Bin; saves, settings, seats, controls and profiles are never listed.\r\n";
 }
 
 // The CHANGELOG.md shipped next to the launcher.

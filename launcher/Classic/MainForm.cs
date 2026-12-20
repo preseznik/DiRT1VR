@@ -86,6 +86,7 @@ internal sealed class MainForm : Form
     private readonly Button restore = new() { Text = "Restore original files", AutoSize = true };
     private readonly Button defaults = new() { Text = "Restore defaults", AutoSize = true };
     private readonly Button openLogs = new() { Text = "Open logs", AutoSize = true };
+    private readonly Button cleanUp = new() { Text = "Clean up…", AutoSize = true };
     private readonly ToolTip tips = new() { AutoPopDelay = 20000 };
     private readonly List<Section> sections = [];
     // The pages (tabs) and the sections on each; the simple view is the last, without a tab.
@@ -396,9 +397,13 @@ internal sealed class MainForm : Form
         var logs = Table();
         Span(logs, diagnostics, "Off by default. On, a session on the monitor also logs the game's scene-render calls and cameras (VR sessions are not affected).");
         Span(logs, new Label { Text = LauncherState.LogsNote, AutoSize = true });
-        Span(logs, openLogs);
+        var logButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        logButtons.Controls.AddRange([openLogs, cleanUp]);
+        Span(logs, logButtons);
         Tip(openLogs, "Opens the newest session's log folder (launcher.log and proxy.log).");
+        Tip(cleanUp, LauncherState.CleanupTip);
         openLogs.Click += (_, _) => OpenLogs();
+        cleanUp.Click += (_, _) => CleanUp();
 
         // Photos
         var photoTable = Table();
@@ -1105,6 +1110,15 @@ internal sealed class MainForm : Form
         status.Text = "The VR settings are back to their defaults.";
     }
 
+    private void CleanUp()
+    {
+        if (sessionRunning) return;
+        var plan = Cleanup.Plan(folder.Text);
+        if (CleanupDialog.Choose(this, plan) is not { Count: > 0 } chosen) return;
+        status.Text = LauncherState.CleanupDone(Cleanup.Run(chosen, folder.Text));
+        Check();
+    }
+
     private void OpenLogs()
     {
         if (LauncherState.OpenLogs() is { } problem) status.Text = problem;
@@ -1295,7 +1309,7 @@ internal sealed class MainForm : Form
         }
         if (!scan && DrivingControls.MissingDevicesQuestion(Handle) is { } missing &&
             MessageBox.Show(this, missing, "Driving controls", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        launchVr.Enabled = launchFlat.Enabled = restore.Enabled = dsScan.Enabled = false;
+        launchVr.Enabled = launchFlat.Enabled = restore.Enabled = dsScan.Enabled = cleanUp.Enabled = false;
         sessionRunning = true;
         stopVr.Visible = toggleVr.Visible = vr && !scan;
         var progress = new Progress<string>(text => status.Text = text);
@@ -1325,6 +1339,7 @@ internal sealed class MainForm : Form
             // The race may have unlocked more, or DiRT made its first save.
             if (!scan) { ShowDirectStart(); ShowGameProfiles(null); }
             sessionRunning = false;
+            cleanUp.Enabled = true;
             if (closeAfterSession) BeginInvoke(Close);
         }
     }

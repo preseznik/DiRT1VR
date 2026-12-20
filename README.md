@@ -25,7 +25,9 @@ launcher puts the user's setting back after the session (see [Roadmap](#roadmap)
 Run `DiRT1VR-<version>-Setup.exe` (installs for your Windows account, no administrator needed, and
 adds DiRT 1 VR to the Start menu), or unpack the portable `DiRT1VR-<version>.zip` anywhere. Neither
 touches the game folder: the launcher brings the renderer in only while a VR session runs.
-Uninstalling first puts back anything an unfinished session left in the game folder.
+Uninstalling first puts back anything an unfinished session left in the game folder, then asks
+whether to also move the session logs and downloaded installers to the Recycle Bin (settings, seats,
+driving controls and game profiles stay).
 
 ## Use
 
@@ -52,7 +54,9 @@ The launcher refuses to start when another `d3d9.dll` is already in the game fol
 overwrites another mod's file.
 
 Logs: `%LOCALAPPDATA%\DiRT1VR\logs\<time>-vr\` (`launcher.log` and the renderer's `proxy.log`).
-The launcher keeps the newest 5 sessions' logs and removes others after 30 days. **Help / About**
+The launcher keeps the newest 5 sessions' logs and removes others after 30 days. **Clean up…**
+(Setup → Logs) lists what DiRT 1 VR left behind and no longer needs (older session logs, downloaded
+installers, leftovers of a session) and moves what you tick to the Recycle Bin. **Help / About**
 in the launcher has these instructions, the version and What's new.
 
 ## Controls
@@ -160,7 +164,7 @@ for one start.
 | Game profiles | Several DiRT careers side by side, read straight from the save files (player, completion, unlocks). **New profile…** makes a copy of DiRT's save, the same save with every car, track and championship unlocked, or a new career; **Use this profile** puts one into DiRT (DiRT closed), the save DiRT had goes back into its own profile, and a backup comes first, so **Undo** puts it back. Delete goes to the Recycle Bin. Kept in `%LOCALAPPDATA%\DiRT1VR\game-profiles` |
 | Direct start | Mode: Race (a Rally World single race against the field), Practice (its shakedown, alone) or Time trial (Rally World's Time Trial, alone against the clock: rally stages, hill climbs and circuits). Straight from DiRT's start into it: discipline, country, track, car class, car, laps, picked from the events your save has unlocked, plus the difficulty (Rookie to Pro, or DiRT's own) (the gearbox is under Controls). The launcher reads them from the save and the game's database (no game start); reading them in DiRT itself is only a fallback when the save cannot be read. The mod sets the race up inside DiRT, as Rally World's own screen does, and DiRT skips its title screen, menus, service area and shakedown, straight to the race against the field (no keys pressed); Exit in the race's pause menu and Quit on its results screen quit DiRT. DiRT's menu files are not changed. Needs a save: a new career first makes its profile on DiRT's title screen |
 | Profiles | Named sets of the VR settings (Save, Load, Delete; Import/Export as .json), e.g. one per headset; not the game folder, runtime or OpenXR add-ons |
-| Logs | Diagnostic logging, Open logs |
+| Logs | Diagnostic logging, Open logs, Clean up… |
 | Updates | Check at startup, experimental releases, Check now, Download and install |
 
 ## If something goes wrong

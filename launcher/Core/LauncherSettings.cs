@@ -273,7 +273,7 @@ internal sealed class LauncherSettings
         DetailAllAround = from.DetailAllAround;
     }
 
-    private static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "settings.json");
+    private static string PathName => Path.Combine(AppData.Root, "settings.json");
 
     // What the in-game settings panel saved (Tab in VR), when it is newer than these settings.
     private static string PanelPathName => Path.Combine(Path.GetDirectoryName(PathName)!, "panel.txt");

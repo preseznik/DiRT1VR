@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.21
+
+- **Clean up…** (Settings → Logs, after GRID2VR's cleanup): lists what DiRT 1 VR left behind and no
+  longer needs, with its size, and moves only what you tick to the Recycle Bin. That is downloaded
+  installers of this version or older (checked against their download), unfinished downloads, session
+  logs older than the newest five, crash dumps (not ticked), the record of an unfinished session whose
+  game folder is gone, and, with no unfinished session, a d3d9.dll identical to this version's
+  renderer or DiRT 1 VR's own controller maps the game no longer uses. NVIDIA's shader cache for DiRT
+  is offered unticked. Everything is checked again just before it is moved, and nothing is moved
+  while DiRT runs. DiRT's saves and settings, and your DiRT 1 VR settings, seats, driving controls
+  and game profiles, are never listed. An unfinished session still needs Restore original files.
+- The automatic log pruning only takes the launcher's own dated session folders, and none holding a
+  link.
+- Uninstalling asks whether to also move the session logs and downloaded installers to the Recycle
+  Bin (No by default). Settings, seats, driving controls and game profiles stay for a reinstall.
+
 ## 0.2.20
 
 - **VR: trackside objects no longer vanish when you turn your head away from them.** The race picks the

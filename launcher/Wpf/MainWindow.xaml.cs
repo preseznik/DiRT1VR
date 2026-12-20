@@ -113,4 +113,6 @@ internal sealed partial class MainWindow : LauncherWindow, ILauncherView
     }
 
     public void ShowAbout(int tab) => new AboutWindow(tab) { Owner = this }.ShowDialog();
+
+    public List<CleanupItem>? ChooseCleanup(CleanupPlan plan) => Ask.Cleanup(this, plan);
 }

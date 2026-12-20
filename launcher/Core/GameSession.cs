@@ -56,7 +56,7 @@ internal static class GameSession
 {
     public const string ProxyName = "d3d9.dll";
 
-    public static string LogDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "logs");
+    public static string LogDirectory => Path.Combine(AppData.Root, "logs");
 
     // The renderer shipped next to the launcher (renderer\d3d9.dll), or null.
     public static string? ProxySource()

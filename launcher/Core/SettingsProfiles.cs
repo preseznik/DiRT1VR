@@ -8,7 +8,7 @@ namespace DiRT1VR;
 internal static class SettingsProfiles
 {
     public const int MaxName = 40;
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "profiles");
+    public static string Folder => Path.Combine(AppData.Root, "profiles");
 
     public static bool ValidName(string? name) =>
         name is { Length: >= 1 and <= MaxName } && name.Trim() == name && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.Trim('.').Length > 0;

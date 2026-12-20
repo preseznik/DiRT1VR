@@ -45,7 +45,7 @@ internal sealed class Updates(HttpClient http)
     public static string CurrentVersion => Informational.Split('+')[0];
     // The commit the launcher was built from (the SDK's source revision), or "".
     public static string Commit => Informational.Contains('+') ? Informational.Split('+')[1] is var c && c.Length > 12 ? c[..12] : Informational.Split('+')[1] : "";
-    public static string DownloadFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "updates");
+    public static string DownloadFolder => Path.Combine(AppData.Root, "updates");
 
     public static HttpClient CreateClient() => new() { Timeout = TimeSpan.FromMinutes(15) };
 
@@ -148,6 +148,8 @@ internal sealed class Updates(HttpClient http)
                     throw new IOException("The download does not match the release; it was discarded.");
             }
             File.Move(partial, target, true);
+            // The receipt Clean up checks before it removes the installer (Cleanup.cs).
+            File.WriteAllText(Cleanup.ReceiptFor(target), $"{asset.Sha256} {asset.Size}");
             return target;
         }
         finally

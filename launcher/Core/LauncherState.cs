@@ -225,6 +225,16 @@ internal static partial class LauncherState
     public const string ProfileNote = "A profile holds the VR settings: view, HUD, menu screen, controls. The game folder, VR runtime and OpenXR add-ons stay as they are.";
     public static string LogsNote => $"The newest {LogCleanup.KeepNewest} sessions' logs always stay; older ones are removed after 30 days.";
 
+    // Clean up: the dialog's words and the status line it leaves.
+    public const string CleanupTip = "Lists what DiRT 1 VR left behind and no longer needs (old logs, downloaded installers, leftovers of an unfinished session) and moves what you tick to the Recycle Bin.";
+    public const string CleanupIntro = "DiRT 1 VR no longer needs these. The ticked ones go to the Recycle Bin, where you can restore them. DiRT's saves and settings, and your DiRT 1 VR settings, seats, driving controls and game profiles, are never listed.";
+    public const string CleanupNothing = "Nothing to clean up: DiRT 1 VR has left nothing it no longer needs.";
+    public static string CleanupTotal(IEnumerable<CleanupItem> ticked) => ticked.ToList() is var list && list.Count > 0
+        ? $"{list.Count} ticked, {Cleanup.FormatBytes(list.Sum(item => item.Bytes))}" : "Nothing ticked";
+    public static string CleanupDone(Cleanup.Result result) =>
+        (result.Moved > 0 ? $"Moved {result.Moved} item(s), {Cleanup.FormatBytes(result.Bytes)}, to the Recycle Bin." : "Nothing was moved.") +
+        (result.Problems.Count > 0 ? " " + string.Join(" ", result.Problems) : "");
+
     // The OpenXR add-ons line above their list.
     public static string LayersText(int count) => count == 0
         ? "OpenXR add-ons: none load into 32-bit games."

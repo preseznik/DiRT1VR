@@ -11,6 +11,17 @@ internal static class Program
         // DiRT1VR.exe --recover-all: puts back what any unfinished session left in a game folder
         // (used by the uninstaller). Exit code 0 when nothing is left pending.
         if (args.Length > 0 && args[0] == "--recover-all") return RecoverAll();
+        // DiRT1VR.exe --cleanup-plan <file> [game]: writes what Clean up would list (tests, support);
+        // --cleanup-run <file> [game]: moves the entries Clean up ticks to the Recycle Bin and writes
+        // what it did; --cleanup-uninstall: the uninstaller's, when the player chose to: all session
+        // logs and downloaded installers (never settings, seats, controls or profiles).
+        if (args.Length is 2 or 3 && args[0] is "--cleanup-plan" or "--cleanup-run") return CleanupCommand(args[0] == "--cleanup-run", args[1], args.Length == 3 ? args[2] : null);
+        if (args.Length == 1 && args[0] == "--cleanup-uninstall")
+        {
+            var plan = Cleanup.Plan(null, everything: true);
+            return Cleanup.Run(plan.Items.Where(item => item.Ticked && item.Kind is CleanupKind.Installer or CleanupKind.Download or CleanupKind.SessionLogs),
+                null, everything: true).Problems.Count == 0 ? 0 : 3;
+        }
         // DiRT1VR.exe --guard ...: started by a session (GameSession.StartGuard), never by hand.
         if (args.Length > 0 && args[0] == "--guard") return GameSession.Guard(args[1..]);
         // DiRT1VR.exe --runtimes <file>: writes what each VR runtime choice would use (support and tests).
@@ -54,6 +65,22 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         System.Windows.Forms.Application.Run(new MainForm());
         return 0;
+    }
+
+    private static int CleanupCommand(bool run, string file, string? game)
+    {
+        var plan = Cleanup.Plan(game);
+        var lines = plan.Items.Select(item => $"{(item.Ticked ? "x" : " ")} {item.Kind} {item.Bytes} {item.Path} | {item.What}").Concat(plan.Notes.Select(note => "note: " + note)).ToList();
+        var code = 0;
+        if (run)
+        {
+            var result = Cleanup.Run(plan.Items.Where(item => item.Ticked), game);
+            lines.Add($"moved {result.Moved} {result.Bytes}");
+            lines.AddRange(result.Problems.Select(problem => "problem: " + problem));
+            code = result.Problems.Count == 0 ? 0 : 3;
+        }
+        File.WriteAllLines(file, lines);
+        return code;
     }
 
     private static int DrivingDialog(string file, bool classic)

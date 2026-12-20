@@ -69,7 +69,7 @@ internal static class RallyWorld
         }
     }
 
-    public static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiRT1VR", "rallyworld.json");
+    public static string PathName => Path.Combine(AppData.Root, "rallyworld.json");
 
     public static List<RallyDiscipline> Load(string? path = null)
     {

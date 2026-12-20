@@ -14,6 +14,7 @@ internal interface ILauncherView
     void ShowAbout(int tab);
     (string Name, ProfileStart Start)? AskNewGameProfile(string name, bool hasSave);
     string? AskText(string question, string text);
+    List<CleanupItem>? ChooseCleanup(CleanupPlan plan);
     nint Handle { get; }
 }
 
@@ -110,6 +111,13 @@ internal sealed class MainViewModel : ObservableObject
         ToggleVr = new RelayCommand(() => Status = GameSession.Request("vr-toggle") ? "The race switches between 3D and the flat screen." : "No VR session is running.", () => busy && GameSession.RunningVr is not null);
         ClearRecenterButton = new RelayCommand(() => { s.RecenterDevice = null; s.RecenterButton = 0; RaiseKeys(); }, () => LauncherState.RecenterDevice(s) is not null);
         OpenLogs = new RelayCommand(() => { if (LauncherState.OpenLogs() is { } problem) Status = problem; });
+        CleanUp = new RelayCommand(() =>
+        {
+            var plan = Cleanup.Plan(GameFolder);
+            if (view.ChooseCleanup(plan) is not { Count: > 0 } chosen) return;
+            Status = LauncherState.CleanupDone(Cleanup.Run(chosen, GameFolder));
+            Recheck();
+        }, () => !busy);
         BrowseNeural = new RelayCommand(() => { if (view.PickFolder(NeuralRuntimeFolder) is { } picked) NeuralRuntimeFolder = picked; });
         OpenPhotos = new RelayCommand(() => { if (LauncherState.OpenPhotos() is { } problem) Status = problem; });
         Help = new RelayCommand(() => view.ShowAbout(0));
@@ -765,6 +773,7 @@ internal sealed class MainViewModel : ObservableObject
     public ICommand SetRecenterButton { get; }
     public ICommand ClearRecenterButton { get; }
     public ICommand OpenLogs { get; }
+    public ICommand CleanUp { get; }
     public ICommand Help { get; }
     public ICommand SaveProfile { get; }
     public ICommand LoadProfile { get; }

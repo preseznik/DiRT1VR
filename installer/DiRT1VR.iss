@@ -90,5 +90,13 @@ begin
     MsgBox('DiRT 1 VR could not restore the files of an unfinished session. Open DiRT 1 VR and click Restore original files, then uninstall again.', mbError, MB_OK);
     exit;
   end;
+  // Asked, never assumed (a silent uninstall keeps everything): the session logs and downloaded
+  // installers go to the Recycle Bin. Settings, seat positions, driving controls and game profiles
+  // always stay, for a reinstall.
+  if not UninstallSilent then
+    if MsgBox('Also move DiRT 1 VR''s session logs and downloaded installers to the Recycle Bin?' + #13#10#13#10 +
+              'Your DiRT 1 VR settings, seat positions, driving controls and game profiles are kept either way, and DiRT''s own saves and settings are never touched.',
+              mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      Exec(ExpandConstant('{app}\DiRT1VR.exe'), '--cleanup-uninstall', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := True;
 end;

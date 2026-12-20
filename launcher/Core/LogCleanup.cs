@@ -13,7 +13,10 @@ internal static class LogCleanup
         var removed = new List<string>();
         if (!Directory.Exists(root)) return removed;
         var sessions = new DirectoryInfo(root).GetDirectories()
-            .Where(folder => folder.Name.Length >= 15 && char.IsDigit(folder.Name[0])) // only the launcher's own session folders
+            // Only the launcher's own session folders, and none holding a link (junction, symbolic link).
+            .Where(folder => Cleanup.IsSessionFolder(folder.Name) && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                !folder.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+                    .Any(entry => entry.Attributes.HasFlag(FileAttributes.ReparsePoint)))
             .OrderByDescending(folder => folder.Name, StringComparer.Ordinal)
             .ToList();
         for (var i = KeepNewest; i < sessions.Count; ++i)

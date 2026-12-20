@@ -506,7 +506,10 @@
                                     <CheckBox Content="Diagnostic logging (larger logs, for bug reports)" IsChecked="{Binding Diagnostics}"
                                               ToolTip="Off by default. On, a session on the monitor also logs the game's scene-render calls and cameras (VR sessions are not affected)." />
                                     <TextBlock Style="{StaticResource Note}" Text="{Binding LogsNote}" />
-                                    <Button Content="Open logs" Command="{Binding OpenLogs}" ToolTip="Opens the newest session's log folder (launcher.log and proxy.log)." />
+                                    <WrapPanel>
+                                        <Button Content="Open logs" Command="{Binding OpenLogs}" ToolTip="Opens the newest session's log folder (launcher.log and proxy.log)." />
+                                        <Button Content="Clean up…" Command="{Binding CleanUp}" ToolTip="Lists what DiRT 1 VR left behind and no longer needs (old logs, downloaded installers, leftovers of an unfinished session) and moves what you tick to the Recycle Bin." />
+                                    </WrapPanel>
                                 </StackPanel>
                             </w:Section>
                             <w:Section Title="Updates" DataContext="{Binding}">
