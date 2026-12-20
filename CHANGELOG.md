@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.20
+
+- **VR: trackside objects no longer vanish when you turn your head away from them.** The race picks the
+  scenery it draws in one pass before the two eyes are drawn, and part of it (shelters, booths, gantries
+  and other trackside meshes) was picked by the game's straight-ahead view rather than your head's: a
+  shelter beside the road could disappear while still in view. That pass now follows your head.
+
 ## 0.2.19
 
 - **VR no longer crashes after the DiRT logo on a first start or with fullscreen on.** A new install (no

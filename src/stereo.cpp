@@ -85,6 +85,14 @@ constexpr build::Site kCarViewTest[build::Count] = {{0x780C70, "53 56 8b f1 57 8
 // the main pass (0x400) it puts the character's model (level +0x154 of the 5 at +0x140) into the
 // draw list only when its bounds (+0x80) are inside the context's frustum (+0x30), the game's
 // forward view: a co-driver you turn your head to was left to the car's coarse interior.
+// The scene walk of a pass (thiscall(scene, callback), ret 8; the pass is `this`: its camera +0x24,
+// kind +0x28): it copies the camera's projection (+0x110) and view x projection (+0x190) into the
+// pass (+0x70, +0x30) and visits the scene's nodes. The race camera's main pass (0x400) is walked
+// once, before the eye passes, and what it leaves out the eyes do not draw. Nodes test their bounds
+// against the pass's frustum (cars and the in-car characters had their own fix) or against the
+// camera's view x projection (vtable 0xAE7508's visit, 0x786510): trackside objects (a shelter by
+// a light pole) vanished while still in an eye when the head turned from the game's forward view.
+constexpr build::Site kPassWalk[build::Count] = {{0x9C76A0, "55 8b ec 83 e4 f0 51 53 56 8b f1 8b 46 24 8b 4d"}};
 constexpr build::Site kCharacterVisit[build::Count] = {{0x6EEFA0, "56 8b f1 80 7e 3e 00 75 08"}};
 // InCarCharacters' detail choice (thiscall(view), ret 4): ranks the characters (list +0xC8..+0xCC,
 // the player's driver +0xF4 and co-driver +0xF8; confirmed in a rally raid: hiding +0xF8 empties the right seat) by size on screen and hands out levels 0-4
@@ -149,6 +157,8 @@ using ApplyLodsFn = void(__fastcall*)(void* self, void* edx);
 ApplyLodsFn realApplyLods{};
 using CarViewTestFn = uint32_t(__fastcall*)(void* self, void* edx, void* scene, BYTE* context);
 CarViewTestFn realCarViewTest{};
+using PassWalkFn = uint32_t(__fastcall*)(BYTE* pass, void* edx, void* scene, void* callback);
+PassWalkFn realPassWalk{};
 CarViewTestFn realCharacterVisit{};
 using CharacterLodsFn = uint32_t(__fastcall*)(void* self, void* edx, void* view);
 CharacterLodsFn realCharacterLods{};
@@ -213,6 +223,7 @@ bool inShadows = false;   // the shadow fit is running with shadowCamera in the 
 
 bool flatPhoto = false;     // a frame drawn flat from Photo Mode's camera (no HUD, no menus)
 float flatPhotoWorld[16]{}; // its camera's world
+
 
 uint32_t __fastcall HookUpdateView(void* self, void*) {
     if(eye >= 0 && !inShadows && self == camera) memcpy(camera + kWorld, eyeWorld, sizeof eyeWorld); // in case the game rewrote it
@@ -782,7 +793,11 @@ void MapCars(BYTE* manager) {
                 if(const BYTE* mesh = *reinterpret_cast<BYTE* const*>(car + 0xE0 + level * 4))
                     MapCarNodes(*reinterpret_cast<BYTE* const*>(mesh + 0x2C), short(i * 8 + level), 0);
 }
+unsigned long long geometryVisits = 0, geometryFrames = 0;
 uint32_t __fastcall HookGeometryVisit(void* node, void*, void* a, BYTE* context) {
+    if(context && *reinterpret_cast<const int*>(context + 0x28) == 0x400 && headViewCamera && *reinterpret_cast<BYTE**>(context + 0x24) == headViewCamera &&
+       static_cast<const BYTE*>(node)[0x3E])
+        ++geometryVisits;
     if(carCheck.on && context && *reinterpret_cast<const int*>(context + 0x28) == 0x400 && headViewCamera &&
        *reinterpret_cast<BYTE**>(context + 0x24) == headViewCamera && static_cast<const BYTE*>(node)[0x3E]) {
         unsigned h = Hash(node);
@@ -913,6 +928,33 @@ void CheckCars(const float* headWorld) {
     }
 }
 #endif
+
+// The main pass's walk with the head's view: the camera's view x projection is the head's (as the
+// scene's culling last used it, HookCull) while the pass is walked, so every node's own view test
+// (and the pass's frustum, +0x30) is the head's, not the game's forward view. The projection
+// (+0x110, the pass's +0x70) stays the game's: sizes on screen, and the detail chosen by them, too.
+#ifdef DIRT1VR_TEST_HOOKS
+// DIRT1VR_TEST_NO_DETAIL_FIX=1: the main pass walked with the game's forward view (0.2.19).
+const bool noDetailFix = [] { char v[4]{}; return GetEnvironmentVariableA("DIRT1VR_TEST_NO_DETAIL_FIX", v, 4) && v[0] == '1'; }();
+
+#else
+constexpr bool noDetailFix = false;
+#endif
+unsigned passWalks = 0;
+uint32_t __fastcall HookPassWalk(BYTE* pass, void*, void* scene, void* callback) {
+    BYTE* cam = pass ? *reinterpret_cast<BYTE**>(pass + 0x24) : nullptr;
+    if(!noDetailFix && cam && cam == headViewCamera && eye < 0 && *reinterpret_cast<const int*>(pass + 0x28) == 0x400 &&
+       GetTickCount64() - headViewTick <= 500 && GetTickCount64() - lastStereoTick <= 1000) {
+        alignas(16) float saved[16];
+        memcpy(saved, cam + 0x190, sizeof saved);
+        memcpy(cam + 0x190, headViewProjection, sizeof saved);
+        const uint32_t result = realPassWalk(pass, nullptr, scene, callback);
+        memcpy(cam + 0x190, saved, sizeof saved);
+        if(++passWalks == 1) Log("stereo: the main pass walks the scene with the head's view (trackside objects' own view tests)");
+        return result;
+    }
+    return realPassWalk(pass, nullptr, scene, callback);
+}
 
 uint32_t __fastcall HookCarViewTest(void* self, void*, void* scene, BYTE* context) {
     BYTE* cam = context ? *reinterpret_cast<BYTE**>(context + 0x24) : nullptr;
@@ -1071,6 +1113,42 @@ bool cullPhoto = false, cullPhotoFlat = false;
 float cullPhotoWorld[16]{}, cullPhotoFov = 0;
 ULONGLONG cullPhotoTick = 0;
 unsigned cullCalls = 0;
+#ifdef DIRT1VR_TEST_HOOKS
+// The cull check (test builds): does each eye's view lie inside the view the scene's objects were
+// chosen for this frame (the last head cull before the eye passes)? Corner directions only.
+float cullUsedWorld[16]{}, cullUsedTanX = 0, cullUsedTanY = 0;
+ULONGLONG cullUsedAge = 0; unsigned cullUsedFrames = 0, cullOutsideLogged = 0, cullPoseFrame = 0;
+bool cullUsed = false;
+struct CullCheck {
+    unsigned long long frames = 0, outside = 0;
+    float worst = 0;
+    ULONGLONG tick = 0;
+} cullCheck;
+
+void CheckEyeInCull(const vr::Eye& e, const float* world) {
+    if(!cullUsed || cullUsedTanX <= 0) return;
+    float over = 0;
+    const float xs[2] = {e.tanLeft, e.tanRight}, ys[2] = {e.tanDown, e.tanUp};
+    for(float lx : xs)
+        for(float ly : ys) {
+            float d[3];
+            for(int c = 0; c < 3; ++c) d[c] = lx * world[c] + ly * world[4 + c] - world[8 + c];
+            const float cx = d[0] * cullUsedWorld[0] + d[1] * cullUsedWorld[1] + d[2] * cullUsedWorld[2];
+            const float cy = d[0] * cullUsedWorld[4] + d[1] * cullUsedWorld[5] + d[2] * cullUsedWorld[6];
+            const float f = -(d[0] * cullUsedWorld[8] + d[1] * cullUsedWorld[9] + d[2] * cullUsedWorld[10]);
+            if(f <= 0) { over = (std::max)(over, 90.0f); continue; }
+            const float ax = std::atan(std::fabs(cx) / f) - std::atan(cullUsedTanX);
+            const float ay = std::atan(std::fabs(cy) / f) - std::atan(cullUsedTanY);
+            over = (std::max)({over, ax * 57.2958f, ay * 57.2958f});
+        }
+    if(over > 0.01f) {
+        ++cullCheck.outside;
+        cullCheck.worst = (std::max)(cullCheck.worst, over);
+        if(++cullOutsideLogged <= 12)
+            Log("cull check: eye %.1f deg past the culling view; its pose %llu ms old (%u stereo frames)", over, cullUsedAge, cullUsedFrames);
+    }
+}
+#endif
 
 // After the eye passes: what the next frame's culling should cover.
 void BuildCullPose() {
@@ -1080,7 +1158,12 @@ void BuildCullPose() {
         tanY = (std::max)({tanY, std::fabs(e.tanUp), std::fabs(e.tanDown)});
     }
     if(tanX <= 0 || tanY <= 0) return;
-    const float margin = kCullMarginDegrees * 3.14159265f / 180;
+#ifdef DIRT1VR_TEST_HOOKS
+    static const float marginDegrees = [] { char v[8]{}; return GetEnvironmentVariableA("DIRT1VR_TEST_CULL_MARGIN", v, 8) ? float(atof(v)) : float(kCullMarginDegrees); }();
+#else
+    constexpr float marginDegrees = kCullMarginDegrees;
+#endif
+    const float margin = marginDegrees * 3.14159265f / 180;
     const float halfX = (std::min)(std::atan(tanX) + margin, 1.45f), halfY = (std::min)(std::atan(tanY) + margin, 1.45f);
     memcpy(cullPose, eyes[0].eyePose, sizeof cullPose);
     for(int i = 12; i < 15; ++i) cullPose[i] = (eyes[0].eyePose[i] + eyes[1].eyePose[i]) * 0.5f;
@@ -1089,6 +1172,9 @@ void BuildCullPose() {
     cullAspect = std::tan(halfX) / std::tan(halfY);
     cullValid = true;
     cullTick = GetTickCount64();
+#ifdef DIRT1VR_TEST_HOOKS
+    cullPoseFrame = stereoFrames;
+#endif
 }
 
 template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context, void* out) {
@@ -1114,6 +1200,16 @@ template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context,
     }
     realUpdateProjection(cam, nullptr);
     realUpdateView(cam, nullptr);
+#ifdef DIRT1VR_TEST_HOOKS
+    memcpy(cullUsedWorld, world, sizeof cullUsedWorld);
+    cullUsedTanY = std::tan(*reinterpret_cast<const float*>(cam + kFov) * 0.5f * 3.14159265f / 180);
+    cullUsedTanX = cullUsedTanY * *reinterpret_cast<const float*>(cam + kAspect);
+    if(const float* P = reinterpret_cast<const float*>(cam + kProjection); P[0] > 0 && P[5] > 0)
+        cullUsedTanX = 1 / P[0], cullUsedTanY = 1 / P[5]; // the projection the game built
+    cullUsed = true;
+    cullUsedAge = GetTickCount64() - cullTick;
+    cullUsedFrames = stereoFrames - cullPoseFrame;
+#endif
     memcpy(headViewProjection, cam + 0x190, sizeof headViewProjection);
     headViewCamera = cam;
     headViewTick = GetTickCount64();
@@ -1344,6 +1440,28 @@ uint32_t __fastcall HookDraw(void* view, void*, uint32_t a, uint32_t b, uint32_t
     for(int index = 0; index < 2; ++index) {
         eye = index;
         MultiplyRows(eyes[index].eyePose, headWorld, eyeWorld);
+#ifdef DIRT1VR_TEST_HOOKS
+        if(index == 0) ++cullCheck.frames;
+        CheckEyeInCull(eyes[index], eyeWorld);
+        if(index == 1) {
+            ++geometryFrames;
+            static ULONGLONG geometryTick = 0;
+            if(realGeometryVisit && GetTickCount64() - geometryTick >= 1000) {
+                geometryTick = GetTickCount64();
+                Log("geometry: %.1f main pass meshes a frame", geometryFrames ? double(geometryVisits) / double(geometryFrames) : 0.0);
+                geometryVisits = geometryFrames = 0;
+            }
+        }
+        if(index == 1) {
+            cullUsed = false;
+            if(GetTickCount64() - cullCheck.tick >= 5000) {
+                cullCheck.tick = GetTickCount64();
+                Log("cull check: %llu frames, an eye outside the culling view in %llu (worst %.1f deg past its edge)",
+                    cullCheck.frames, cullCheck.outside, cullCheck.worst);
+                cullCheck = {0, 0, 0, cullCheck.tick};
+            }
+        }
+#endif
         HookUpdateView(camera, nullptr);
 #ifdef DIRT1VR_TEST_HOOKS
         static unsigned stereoDraws = 0;
@@ -1647,14 +1765,16 @@ void Install() noexcept {
         realApplyLods = nullptr;
     if(!HookSite(ForBuild(kCarViewTest), "CarModel view test", reinterpret_cast<void*>(&HookCarViewTest), &realCarViewTest))
         realCarViewTest = nullptr;
+    if(!HookSite(ForBuild(kPassWalk), "pass scene walk", reinterpret_cast<void*>(&HookPassWalk), &realPassWalk))
+        realPassWalk = nullptr;
     if(!HookSite(ForBuild(kCharacterVisit), "InCarCharacterModelNode visit", reinterpret_cast<void*>(&HookCharacterVisit), &realCharacterVisit))
         realCharacterVisit = nullptr;
     if(!HookSite(ForBuild(kCharacterLods), "InCarCharacters detail choice", reinterpret_cast<void*>(&HookCharacterLods), &realCharacterLods))
         realCharacterLods = nullptr;
 #ifdef DIRT1VR_TEST_HOOKS
-    if(char v[4]{}; GetEnvironmentVariableA("DIRT1VR_TEST_CAR_CHECK", v, 4) && v[0] == '1' && realCarViewTest &&
+    if(char v[4]{}; (GetEnvironmentVariableA("DIRT1VR_TEST_CAR_CHECK", v, 4) && v[0] == '1' || GetEnvironmentVariableA("DIRT1VR_TEST_DETAIL_CHECK", v, 4) && v[0] == '1') && realCarViewTest &&
        HookSite(ForBuild(kGeometryVisit), "geometry visit (car check)", reinterpret_cast<void*>(&HookGeometryVisit), &realGeometryVisit))
-        carCheck.on = true;
+        carCheck.on = [] { char c[4]{}; return GetEnvironmentVariableA("DIRT1VR_TEST_CAR_CHECK", c, 4) && c[0] == '1'; }();
 #endif
     if(!realDraw) return;
     if(!HookSite(ForBuild(kFeRender), "FERenderer::Render", reinterpret_cast<void*>(&HookFeRender), &realFeRender))
