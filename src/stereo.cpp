@@ -1179,10 +1179,17 @@ void BuildCullPose() {
 
 template <int N> uint32_t __fastcall HookCull(void* scene, void*, BYTE* context, void* out) {
     BYTE* cam = nullptr;
+    int kind = 0;
     __try {
         cam = *reinterpret_cast<BYTE**>(context + 0x24);
+        kind = *reinterpret_cast<const int*>(context + 0x28);
     } __except(EXCEPTION_EXECUTE_HANDLER) {
     }
+    // Only the main pass (0x400). With the car's reflections on (reflections faces > 0, as DiRT's
+    // own defaults have it), the race camera's scene is culled for a second pass first (0x402, the
+    // reflection's); given the head's view as well, the car's interior and the track near it were
+    // missing from the eyes.
+    if(kind != 0x400) cam = nullptr;
     const bool photo = cullPhoto && cam && cam == cullCamera && eye < 0 && GetTickCount64() - cullPhotoTick <= 500 && (cullPhotoFlat || cullValid);
     // Only the race's main camera, outside the eye passes, while the race is in 3D (or Photo Mode's).
     if(!photo && (!cam || cam != cullCamera || eye >= 0 || !cullValid || !GetConfig().cullHead || shownView != View::InCar && !GetConfig().stereoOutside))

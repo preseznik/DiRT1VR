@@ -25,6 +25,26 @@ internal static partial class GameSettings
     [GeneratedRegex("<resolution\\s+width=\"(\\d+)\"\\s+height=\"(\\d+)\"")]
     private static partial Regex ResolutionPattern();
 
+    public const string DefaultsRelative = @"system\hardware_settings_config.xml";
+
+    // Puts the game's default hardware settings in place when it has none; the note for the log, or null.
+    public static string? SeedFromDefaults(string game)
+    {
+        var path = SessionJournal.CheckRelative(game, Relative);
+        var defaults = SessionJournal.CheckRelative(game, DefaultsRelative);
+        if (File.Exists(path) || !File.Exists(defaults)) return null;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.Copy(defaults, path);
+            return $"The game had no {Relative} (its options were never saved): DiRT's defaults ({DefaultsRelative}) put in place, so the launcher's settings apply.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return $"The game has no {Relative}, and DiRT's defaults could not be put in place: {error.Message}";
+        }
+    }
+
     public static GameResolution? Read(string game)
     {
         var path = SessionJournal.CheckRelative(game, Relative);

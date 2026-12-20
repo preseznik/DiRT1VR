@@ -129,6 +129,11 @@ internal static class GameSession
             throw new IOException($"Another {ProxyName} is in the game folder ({target}), probably from another mod. Move it out of the folder, then launch again.");
 
         status.Report("Preparing the game folder…");
+        // No hardware settings file yet (DiRT's options were never saved): DiRT runs on its built-in
+        // defaults (system\hardware_settings_config.xml), and the VR quality, antialiasing and monitor
+        // video settings had nothing to write into. The game's own default file is put in place, as
+        // DiRT would write it, and kept.
+        if (GameSettings.SeedFromDefaults(game) is { } seeded) Note(seeded);
         // Monitor video: written as if chosen in DiRT's options (kept after the session).
         if (!request.Vr && request.Monitor is { Any: true } monitor)
         {

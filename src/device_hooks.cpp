@@ -17,7 +17,9 @@
 
 extern "C" {
 extern const unsigned dirt1vr_slot_d3d9_CreateDevice, dirt1vr_slot_dev_Reset, dirt1vr_slot_dev_Present,
-    dirt1vr_slot_dev_SetRenderTarget, dirt1vr_slot_d3d9_GetAdapterModeCount, dirt1vr_slot_d3d9_EnumAdapterModes;
+    dirt1vr_slot_dev_SetRenderTarget, dirt1vr_slot_d3d9_GetAdapterModeCount, dirt1vr_slot_d3d9_EnumAdapterModes,
+    dirt1vr_slot_dev_CreateTexture, dirt1vr_slot_dev_CreateVertexBuffer, dirt1vr_slot_dev_CreateIndexBuffer,
+    dirt1vr_slot_dev_CreateRenderTarget, dirt1vr_slot_dev_CreateDepthStencilSurface;
 }
 
 // The game's Direct3D 9 device: CreateDevice, Reset and Present are hooked through their vtable
@@ -255,6 +257,55 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* a, c
     return hr;
 }
 
+// Resources the game could not create (out of video memory, an unsupported format): the game
+// then draws without them (missing track pieces or car parts), so each failure is logged, the
+// first ones with their size, then a count every 100.
+using CreateTextureFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DTexture9**, HANDLE*);
+using CreateBufferFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, DWORD, DWORD, D3DPOOL, void**, HANDLE*);
+using CreateSurfaceFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, UINT, UINT, D3DFORMAT, D3DMULTISAMPLE_TYPE, DWORD, BOOL, IDirect3DSurface9**, HANDLE*);
+CreateTextureFn realCreateTexture{};
+CreateBufferFn realCreateVertexBuffer{}, realCreateIndexBuffer{};
+CreateSurfaceFn realCreateRenderTarget{}, realCreateDepthStencil{};
+volatile LONG resourceFailures = 0;
+
+void ResourceFailed(const char* what, HRESULT hr, UINT a, UINT b, DWORD format, DWORD pool, DWORD usage) {
+    const LONG n = InterlockedIncrement(&resourceFailures);
+    if(n <= 20)
+        Log("video memory: the game's %s %ux%u (format %lu, pool %lu, usage %08lx) could not be created: %08lx%s", what, a, b, format, pool, usage,
+            static_cast<unsigned long>(hr), hr == D3DERR_OUTOFVIDEOMEMORY ? " (out of video memory)" : hr == E_OUTOFMEMORY ? " (out of memory)" : "");
+    else if(n % 100 == 0)
+        Log("video memory: %ld of the game's resources could not be created so far", n);
+}
+
+HRESULT STDMETHODCALLTYPE HookCreateTexture(IDirect3DDevice9* device, UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool,
+                                            IDirect3DTexture9** out, HANDLE* shared) {
+    const HRESULT hr = realCreateTexture(device, w, h, levels, usage, format, pool, out, shared);
+    if(FAILED(hr)) ResourceFailed("texture", hr, w, h, format, pool, usage);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE HookCreateVertexBuffer(IDirect3DDevice9* device, UINT length, DWORD usage, DWORD fvf, D3DPOOL pool, void** out, HANDLE* shared) {
+    const HRESULT hr = realCreateVertexBuffer(device, length, usage, fvf, pool, out, shared);
+    if(FAILED(hr)) ResourceFailed("vertex buffer", hr, length, 1, fvf, pool, usage);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE HookCreateIndexBuffer(IDirect3DDevice9* device, UINT length, DWORD usage, DWORD format, D3DPOOL pool, void** out, HANDLE* shared) {
+    const HRESULT hr = realCreateIndexBuffer(device, length, usage, format, pool, out, shared);
+    if(FAILED(hr)) ResourceFailed("index buffer", hr, length, 1, format, pool, usage);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE HookCreateRenderTarget(IDirect3DDevice9* device, UINT w, UINT h, D3DFORMAT format, D3DMULTISAMPLE_TYPE ms, DWORD quality,
+                                                 BOOL lockable, IDirect3DSurface9** out, HANDLE* shared) {
+    const HRESULT hr = realCreateRenderTarget(device, w, h, format, ms, quality, lockable, out, shared);
+    if(FAILED(hr)) ResourceFailed("render target", hr, w, h, format, ms, quality);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE HookCreateDepthStencil(IDirect3DDevice9* device, UINT w, UINT h, D3DFORMAT format, D3DMULTISAMPLE_TYPE ms, DWORD quality,
+                                                 BOOL discard, IDirect3DSurface9** out, HANDLE* shared) {
+    const HRESULT hr = realCreateDepthStencil(device, w, h, format, ms, quality, discard, out, shared);
+    if(FAILED(hr)) ResourceFailed("depth surface", hr, w, h, format, ms, quality);
+    return hr;
+}
+
 HRESULT STDMETHODCALLTYPE HookSetRenderTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* surface) {
     probe::OnSetRenderTarget(device, index, surface, _ReturnAddress());
     return realSetRenderTarget(device, index, surface);
@@ -272,8 +323,14 @@ void HookDevice(IDirect3DDevice9* device) {
     const bool targets = probe::Active() &&
                          Hook(Slot<void*>(device, dirt1vr_slot_dev_SetRenderTarget), reinterpret_cast<void*>(&HookSetRenderTarget),
                               reinterpret_cast<void**>(&realSetRenderTarget), "SetRenderTarget");
+    const bool resources =
+        Hook(Slot<void*>(device, dirt1vr_slot_dev_CreateTexture), reinterpret_cast<void*>(&HookCreateTexture), reinterpret_cast<void**>(&realCreateTexture), "CreateTexture") &
+        Hook(Slot<void*>(device, dirt1vr_slot_dev_CreateVertexBuffer), reinterpret_cast<void*>(&HookCreateVertexBuffer), reinterpret_cast<void**>(&realCreateVertexBuffer), "CreateVertexBuffer") &
+        Hook(Slot<void*>(device, dirt1vr_slot_dev_CreateIndexBuffer), reinterpret_cast<void*>(&HookCreateIndexBuffer), reinterpret_cast<void**>(&realCreateIndexBuffer), "CreateIndexBuffer") &
+        Hook(Slot<void*>(device, dirt1vr_slot_dev_CreateRenderTarget), reinterpret_cast<void*>(&HookCreateRenderTarget), reinterpret_cast<void**>(&realCreateRenderTarget), "CreateRenderTarget") &
+        Hook(Slot<void*>(device, dirt1vr_slot_dev_CreateDepthStencilSurface), reinterpret_cast<void*>(&HookCreateDepthStencil), reinterpret_cast<void**>(&realCreateDepthStencil), "CreateDepthStencilSurface");
     const bool applied = ApplyHooks();
-    Log("device hooks: Reset %d, Present %d, SetRenderTarget %d, applied %d", reset, present, targets, applied);
+    Log("device hooks: Reset %d, Present %d, SetRenderTarget %d, resource checks %d, applied %d", reset, present, targets, resources, applied);
 }
 
 HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD behavior,

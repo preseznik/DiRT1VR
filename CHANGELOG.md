@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.22
+
+- With the car's reflections on (DiRT's own default, until its graphics options are first saved),
+  the car's interior and the track near it were missing in VR. They are drawn again.
+- The menus are no longer cut off at the sides when DiRT's options were never saved (aspect
+  "normal"): in VR the game lays them out for 16:9, as with the aspect its options write.
+- When DiRT has no hardware settings yet, the launcher puts DiRT's own defaults in place first, so
+  the VR quality preset, antialiasing and monitor settings apply from the first start.
+- The renderer's log names any of the game's textures or buffers that could not be created (out of
+  video memory, for one).
+
 ## 0.2.21
 
 - **Clean up…** (Setup → Logs): lists what DiRT 1 VR left behind and no

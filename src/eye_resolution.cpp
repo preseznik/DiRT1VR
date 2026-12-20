@@ -66,7 +66,17 @@ bool __fastcall ReadFullscreen(void* node, void*, const char* name, bool* out) {
 
 using SetDisplayFn = void(__fastcall*)(void* settings, void* edx, int width, int height, float pixelAspect);
 
+// Aspect "normal" (the game's default, before its options were ever saved) keeps square pixels, so
+// the game lays out its menus and HUD for the eye image's own shape (about 1:1), narrower than the
+// 4:3 they are made for: the pause menu was cut off at both sides. In VR the game then draws for a
+// 16:9 display, as with the aspect setting the game's options write.
 void __fastcall SetDisplay(void* settings, void*, int width, int height, float pixelAspect) {
+    if(width > 0 && height > 0 && pixelAspect > 0.1f && pixelAspect < 10 && pixelAspect * float(width) / float(height) < 1.3f) {
+        const float wide = (16.0f / 9.0f) / (float(width) / float(height));
+        Log("eye resolution: the aspect setting gives a %.3f display, narrower than the game's menus: a 16:9 display used",
+            pixelAspect * float(width) / float(height));
+        pixelAspect = wide;
+    }
     reinterpret_cast<SetDisplayFn>(kSetDisplayTarget)(settings, nullptr, width, height, pixelAspect);
     if(width > 0 && height > 0 && pixelAspect > 0.1f && pixelAspect < 10) {
         const float aspect = pixelAspect * float(width) / float(height);
