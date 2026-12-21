@@ -4,6 +4,7 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
+#include <algorithm>
 
 namespace dirt1vr::window_present {
 namespace {
@@ -18,6 +19,10 @@ struct Output {
     ComPtr<ID3D12GraphicsCommandList> list;
     ComPtr<ID3D12Fence> fence;
     ComPtr<IDXGISwapChain3> swap;
+    ComPtr<ID3D12Device> gpu;
+    ComPtr<IDXGIAdapter3> adapter;
+    ULONGLONG memoryTick{};
+    UINT64 memoryPeak{};
     struct Buffer {
         ComPtr<ID3D12Resource> target;
         ComPtr<ID3D12CommandAllocator> commands;
@@ -37,7 +42,6 @@ struct Output {
 
     void Start(IDirect3DDevice9* device, const D3DSURFACE_DESC& d) {
         Check(device->QueryInterface(IID_PPV_ARGS(&interop)), "D3D9On12");
-        ComPtr<ID3D12Device> gpu;
         Check(interop->GetD3D12Device(IID_PPV_ARGS(&gpu)), "D3D12");
         Check(device->CreateTexture(d.Width, d.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &image, nullptr),
               "resolve texture");
@@ -45,8 +49,9 @@ struct Output {
         D3D12_COMMAND_QUEUE_DESC queueDesc{};
         Check(gpu->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)), "queue");
         Check(gpu->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "fence");
-        ComPtr<IDXGIFactory2> factory;
+        ComPtr<IDXGIFactory4> factory;
         Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "factory");
+        if(FAILED(factory->EnumAdapterByLuid(gpu->GetAdapterLuid(), IID_PPV_ARGS(&adapter)))) adapter.Reset();
         DXGI_SWAP_CHAIN_DESC1 desc{};
         desc.Width = d.Width;
         desc.Height = d.Height;
@@ -70,9 +75,25 @@ struct Output {
         width = d.Width;
         height = d.Height;
         Log("window: the game window through DXGI, %ux%u", d.Width, d.Height);
+        LogMemory("at the start");
+    }
+
+    // The graphics card's own memory as Windows counts it for DiRT: what it uses and its budget.
+    // Past the budget Windows moves memory out to system RAM; on a small card the driver may then
+    // stop the GPU (device removed).
+    void LogMemory(const char* when) {
+        DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+        if(!adapter || FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) return;
+        memoryPeak = (std::max)(memoryPeak, info.CurrentUsage);
+        Log("video memory %s: DiRT uses %llu MB of its %llu MB budget (most so far %llu MB)", when, info.CurrentUsage >> 20, info.Budget >> 20,
+            memoryPeak >> 20);
     }
 
     void Draw(IDirect3DDevice9* device) {
+        if(const ULONGLONG now = GetTickCount64(); adapter && now - memoryTick >= 30000) {
+            if(memoryTick) LogMemory("now");
+            memoryTick = now;
+        }
         ComPtr<IDirect3DSurface9> back;
         Check(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back), "get frame");
         D3DSURFACE_DESC d{};
@@ -129,6 +150,13 @@ bool Present(IDirect3DDevice9* device) noexcept {
         return true;
     } catch(const Output::Error& e) {
         Log("window: DXGI %s failed (%08lx); the game's own Present from now on", e.step, e.hr);
+        if(e.hr == DXGI_ERROR_DEVICE_REMOVED || e.hr == DXGI_ERROR_DEVICE_RESET || e.hr == DXGI_ERROR_DEVICE_HUNG) {
+            const HRESULT why = output.gpu ? output.gpu->GetDeviceRemovedReason() : E_FAIL;
+            Log("GPU stopped: the graphics driver removed the device (reason %08lx%s); DiRT cannot draw any more", static_cast<unsigned long>(why),
+                why == DXGI_ERROR_DEVICE_HUNG ? ", the GPU hung" : why == DXGI_ERROR_DEVICE_RESET ? ", the GPU was reset" :
+                why == DXGI_ERROR_DRIVER_INTERNAL_ERROR ? ", a driver error" : why == E_OUTOFMEMORY ? ", out of memory" : "");
+            output.LogMemory("when it stopped");
+        }
         OnReset();
         output.failed = true;
         return false;

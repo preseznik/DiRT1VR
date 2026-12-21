@@ -79,6 +79,7 @@ struct State {
     // The menu screen faces screenAnchor (a head pose, yaw only) from the live screen distance.
     XrPosef screenAnchor{{0, 0, 0, 1}, {0, 0, 0}};
     bool screenPlaced{};
+    bool headTracked{};
     bool cylinder{};    // XR_KHR_composition_layer_cylinder: the curved menu screen
     bool curvedTold{};
     bool following{};   // the menu screen is turning after the head (DIRT1VR_SCREEN_FOLLOW)
@@ -1217,6 +1218,7 @@ void BeginFrame() {
     const XrSpaceLocationFlags valid = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
     s.headValid = XR_SUCCEEDED(xrLocateSpace(s.view, s.space, s.displayTime, &head)) && (head.locationFlags & valid) == valid;
     if(s.headValid) s.head = head.pose;
+    s.headTracked = s.headValid && (head.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT);
     XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO};
     locate.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
     locate.displayTime = s.displayTime;
@@ -1236,7 +1238,16 @@ void BeginFrame() {
             view.fov.angleDown = std::atan(std::tan(view.fov.angleDown) * crop);
         }
     }
-    if(!s.screenPlaced) PlaceScreen();
+    // The menu screen goes where the head is once it is tracked: some runtimes (Virtual Desktop)
+    // first report a placeholder pose (1.44 m below the head), and the menus stayed that low until
+    // the first race. Placed before the head moved there, it is placed again (until the first race).
+    if(!s.screenPlaced && (s.headTracked || s.headValid && s.frames > 300)) PlaceScreen();
+    else if(s.screenPlaced && s.headTracked && !s.wasStereo && !s.stereoFrames) {
+        const XrVector3f& a = s.screenAnchor.position;
+        const XrVector3f& h = s.head.position;
+        const float dx = h.x - a.x, dy = h.y - a.y, dz = h.z - a.z;
+        if(dx * dx + dy * dy + dz * dz > 0.5f * 0.5f) PlaceScreen();
+    }
     FollowScreen();
     PollRecenterKey();
     PollSeatCar();

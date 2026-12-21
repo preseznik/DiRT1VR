@@ -375,8 +375,24 @@ internal static class GameSession
     internal static string? CrashNote(string logFolder)
     {
         var dump = Directory.Exists(logFolder) ? Directory.GetFiles(logFolder, "DiRT-*.dmp").FirstOrDefault() : null;
-        return dump is null ? null
-            : $"DiRT crashed. A crash report is in {dump} (with proxy.log beside it); attach both when you report the problem.";
+        if (dump is null) return null;
+        var note = $"DiRT crashed. A crash report is in {dump} (with proxy.log beside it); attach both when you report the problem.";
+        return GpuStopped(Path.Combine(logFolder, "proxy.log"))
+            ? "The graphics driver stopped the GPU first (device removed), and DiRT could not go on. That is most often the graphics card running out of "
+              + "its own memory: try a lower VR quality, VR resolution or antialiasing. " + note
+            : note;
+    }
+
+    // The renderer logs "GPU stopped:" (or DXGI's 887a0005, device removed) when the driver took the GPU away.
+    private static bool GpuStopped(string proxyLog)
+    {
+        try
+        {
+            using var stream = new FileStream(proxyLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var text = new StreamReader(stream).ReadToEnd();
+            return text.Contains("GPU stopped:", StringComparison.Ordinal) || text.Contains("failed (887a0005)", StringComparison.Ordinal);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
     // The renderer logs "VR disabled: <why>" when OpenXR did not start; the game then ran on the

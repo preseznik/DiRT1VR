@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The menus no longer open far below eye level before the first race with Virtual Desktop: the
+  menu screen waits for the headset's tracked position (the runtime's first pose is a placeholder).
+- When the graphics driver stops the GPU (device removed), the log names its reason and how much of
+  the graphics card's memory DiRT used, and the launcher says so after the crash, with what to try.
+- The renderer's log shows DiRT's use of the graphics card's memory every 30 seconds.
+
 ## 0.2.22
 
 - With the car's reflections on (DiRT's own default, until its graphics options are first saved),
