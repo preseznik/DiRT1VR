@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.23
 
 - The menus no longer open far below eye level before the first race with Virtual Desktop: the
   menu screen waits for the headset's tracked position (the runtime's first pose is a placeholder).
@@ -9,13 +9,13 @@
 - The renderer's log shows DiRT's use of the graphics card's memory every 30 seconds.
 - Less video memory in VR (about 100 MB less in a race at a Quest's 150% eye size): the eyes no
   longer have depth buffers they never used, antialiasing is resolved straight into them, the
-  monitor's copy of the picture is at most 1280 pixels high, and the menu screen's images are let
+  monitor's copy of the picture is at most 1280 pixels on its longer side, and the menu screen's images are let
   go during a race (and the eyes' in the menus).
 - **No depth-of-field or motion blur in VR** (VR → VR view, on by default): DiRT blurs what is out of
   focus (the car before a race, the menus' background, camera changes) and with movement; in the
   headset that only looks soft. The game on the monitor keeps its own effects.
 - Controller rumble: the engine is now felt on both motors (many pads hardly turn their light motor
-  at these speeds), with added wheelspin and a short kick at each gear change.
+  at these speeds), with added wheelspin, a short kick at each gear change and a stronger rev-limiter pulse.
 
 ## 0.2.22
 
