@@ -1320,6 +1320,17 @@ bool CopyToEye(IDirect3DDevice9* device, const vr::Eye& e) {
     back->GetDesc(&desc);
     bool ok = true;
     IDirect3DSurface9* source = back;
+    // Antialiased at the eye's size and format: resolved straight into the eye's image. Only another
+    // size or format goes through a resolve target of its own (an eye-sized image less otherwise).
+    if(desc.MultiSampleType != D3DMULTISAMPLE_NONE && desc.Width == e.width && desc.Height == e.height && desc.Format == D3DFMT_A8R8G8B8) {
+        if(resolved) {
+            resolved->Release();
+            resolved = nullptr;
+        }
+        ok = SUCCEEDED(device->StretchRect(back, nullptr, e.target, nullptr, D3DTEXF_NONE));
+        back->Release();
+        return ok;
+    }
     if(desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
         if(resolved && (resolvedDesc.Width != desc.Width || resolvedDesc.Height != desc.Height || resolvedDesc.Format != desc.Format)) {
             resolved->Release();

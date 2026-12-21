@@ -57,6 +57,7 @@ internal sealed class MainForm : Form
     private readonly CheckBox largeAddressAware = new() { Text = "Large Address Aware in VR (4 GB; DiRT.exe is put back after play)", AutoSize = true };
     private readonly CheckBox hideDriver = new() { Text = "Hide the driver in VR", AutoSize = true };
     private readonly CheckBox hideCodriver = new() { Text = "Hide the co-driver in VR", AutoSize = true };
+    private readonly CheckBox sharpVr = new() { Text = "No depth-of-field or motion blur in VR", AutoSize = true };
     private readonly CheckBox steadyCockpit = new() { Text = "Steady cockpit camera (no head bob, lean or shake from the game)", AutoSize = true };
     private readonly CheckBox cockpitStart = new() { Text = "Start races in the cockpit", AutoSize = true };
     private readonly ComboBox panelPad = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
@@ -288,6 +289,7 @@ internal sealed class MainForm : Form
         Row(view, "Cockpit view", startView, "Helmet (the default): the driver's view with the arms on the steering wheel. Dashboard: the driver's seat without the helmet, closer to the wheel.");
         Span(view, hideDriver, "Your driver's body and arms are not drawn in VR (the race in 3D), so your own hands and legs are the only ones you see. Off: the game's driver.");
         Span(view, hideCodriver, "The co-driver beside you is not drawn in VR (the race in 3D).");
+        Span(view, sharpVr, "DiRT blurs what is out of focus (the car before a race, camera changes) and with movement. In a headset that only looks soft, so in VR it is left out. The game on the monitor keeps its own effects.");
         Span(view, steadyCockpit, "In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you.");
         Span(view, stereoOutside, "Chase cameras, flybys and replays in 3D too. Off: they are on the flat screen ahead of you.");
         Span(view, detailAllAround, "Buildings, trees, tyre walls and crowds stay in place when you look to the side or back. DiRT itself only keeps what is ahead of the car. Off: the game's choice (slightly less to draw).");
@@ -981,6 +983,7 @@ internal sealed class MainForm : Form
         steadyCockpit.Checked = settings.SteadyCockpit;
         hideDriver.Checked = settings.HideDriver;
         hideCodriver.Checked = settings.HideCodriver;
+        sharpVr.Checked = settings.SharpVr;
         diagnostics.Checked = settings.Diagnostics;
         recenterKey.Value = new Shortcut(settings.RecenterKey, settings.RecenterMods);
         panelKey.Value = new Shortcut(settings.PanelKey, 0);
@@ -1082,6 +1085,7 @@ internal sealed class MainForm : Form
         settings.SteadyCockpit = steadyCockpit.Checked;
         settings.HideDriver = hideDriver.Checked;
         settings.HideCodriver = hideCodriver.Checked;
+        settings.SharpVr = sharpVr.Checked;
         settings.Diagnostics = diagnostics.Checked;
         (settings.RecenterKey, settings.RecenterMods) = (recenterKey.Value.Key, recenterKey.Value.Mods);
         settings.PanelKey = panelKey.Value.Key;

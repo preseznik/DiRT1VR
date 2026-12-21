@@ -27,7 +27,8 @@
 // 0x686380), its gear [+0x5F30] (the HUD's dial, 0x6A5B71),
 // throttle and brake [+0x5648, +0x564C], velocity ([vehicle + 0x55E4] -> [+8] + 0x1D0) and its
 // wheels' speeds ([+0x6054] x [+0x6030] a wheel, 0x130 apart) (the telemetry packet, 0x7FBC20).
-// The effects themselves (rumble_effects.h) are the siblings'; the controller gets the stronger of
+// The effects themselves (rumble_effects.h) are the siblings', with the engine also on the heavy
+// motor, wheelspin and a kick at each gear change; the controller gets the stronger of
 // the game's rumble and the added one on each motor, only while it is in use (its sticks, triggers
 // or buttons moved in the last 20 s: DiRT also rumbles a controller nobody drives with).
 namespace dirt1vr::pad_rumble {
@@ -71,7 +72,8 @@ rumble::EngineRange range;
 
 struct Stats {
     double engine = 0, brake = 0, rpmLow = 1e9, rpmHigh = 0, speed = 0;
-    unsigned locks = 0, frames = 0;
+    unsigned locks = 0, frames = 0, shifts = 0, spins = 0;
+    bool wasSpinning = false;
     bool wasLocked = false;
 } stats;
 ULONGLONG statsAt = 0, lastMovedAt = 0;
@@ -125,7 +127,19 @@ void OnTask(void* task, const double* step) {
     }
     if(step && *step > 0) lastMovedAt = now; // paused: the race time stands still
     range.Observe(car);
-    const rumble::Extra extra = rumble::Compute(car, range.Idle(), range.Max(), engineShare, brakeShare, now);
+    rumble::Extra extra = rumble::Compute(car, range.Idle(), range.Max(), engineShare, brakeShare, now);
+    // A gear change: a short kick on both motors (120 ms).
+    static int lastGear = 0;
+    static ULONGLONG shiftAt = 0;
+    if(car.gear != lastGear) {
+        if(lastGear && car.gear && car.speed > 1.0f) shiftAt = now, ++stats.shifts;
+        lastGear = car.gear;
+    }
+    if(engineShare > 0 && shiftAt && now - shiftAt < 120) {
+        const double kick = 0.3 + 0.7 * engineShare;
+        extra.heavy = (std::max)(extra.heavy, kick);
+        extra.light = (std::max)(extra.light, kick * 0.6);
+    }
     const bool live = now - lastMovedAt <= 250;
     fxHeavy = live ? float(extra.heavy) : 0.0f;
     fxLight = live ? float(extra.light) : 0.0f;
@@ -140,11 +154,13 @@ void OnTask(void* task, const double* step) {
         stats.speed = (std::max)(stats.speed, double(car.speed));
         if(extra.locked && !stats.wasLocked) ++stats.locks;
         stats.wasLocked = extra.locked;
+        if(extra.spin && !stats.wasSpinning) ++stats.spins;
+        stats.wasSpinning = extra.spin;
     }
     if(now - statsAt >= 10000) {
         if(stats.frames)
-            Log("rumble: last 10 s: engine up to %.2f, braking up to %.2f, %u wheel locks; engine %.0f-%.0f rpm (idle %.0f, top %.0f), up to %.0f km/h, controller %lu %s",
-                stats.engine, stats.brake, stats.locks, stats.rpmLow * kRpm, stats.rpmHigh * kRpm, range.Idle() * kRpm, range.Max() * kRpm, stats.speed * 3.6, user.load(),
+            Log("rumble: last 10 s: engine up to %.2f, braking up to %.2f, %u wheel locks, %u wheelspins, %u gear changes; engine %.0f-%.0f rpm (idle %.0f, top %.0f), up to %.0f km/h, controller %lu %s",
+                stats.engine, stats.brake, stats.locks, stats.spins, stats.shifts, stats.rpmLow * kRpm, stats.rpmHigh * kRpm, range.Idle() * kRpm, range.Max() * kRpm, stats.speed * 3.6, user.load(),
                 rumble::InUse(inputAt, now) ? "in use" : "not in use (no added rumble)");
         stats = {};
         statsAt = now;

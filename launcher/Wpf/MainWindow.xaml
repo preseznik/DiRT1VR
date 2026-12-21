@@ -306,6 +306,8 @@
                                               ToolTip="Your driver's body and arms are not drawn in VR (the race in 3D), so your own hands and legs are the only ones you see. Off: the game's driver." />
                                     <CheckBox Content="Hide the co-driver in VR" IsChecked="{Binding HideCodriver}"
                                               ToolTip="The co-driver beside you is not drawn in VR (the race in 3D)." />
+                                    <CheckBox Content="No depth-of-field or motion blur in VR" IsChecked="{Binding SharpVr}"
+                                              ToolTip="DiRT blurs what is out of focus (the car before a race, camera changes) and with movement. In a headset that only looks soft, so in VR it is left out. The game on the monitor keeps its own effects." />
                                     <CheckBox Content="Steady cockpit camera (no head bob, lean or shake from the game)" IsChecked="{Binding SteadyCockpit}"
                                               ToolTip="In the car, the game's head bob, lean and shake no longer move your eyes: only the headset moves you." />
                                     <CheckBox Content="3D outside the cockpit too (chase cameras, flybys, replays)" IsChecked="{Binding StereoOutside}"

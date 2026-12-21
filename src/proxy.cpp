@@ -24,6 +24,7 @@ namespace dirt1vr::cockpit_start { void Install() noexcept; }
 namespace dirt1vr::crash_watch { void Install() noexcept; }
 namespace dirt1vr::startup_movies { void Install() noexcept; }
 namespace dirt1vr::osd_parts { void Install() noexcept; }
+namespace dirt1vr::post_blur { void Install() noexcept; }
 namespace dirt1vr::pause_photo { void Install() noexcept; }
 namespace dirt1vr::pad_rumble { void Install() noexcept; }
 namespace dirt1vr::photo { void Install() noexcept; bool Requested() noexcept; bool Hooks() noexcept; }
@@ -176,6 +177,7 @@ static void OnGameCodeReady() {
     startup_movies::Install();
     direct_start::Install();
     osd_parts::Install();
+    post_blur::Install();
     pause_photo::Install(); // after photo::Install
     pad_rumble::Install();
     ffb_scale::Install();

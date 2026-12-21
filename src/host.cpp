@@ -106,6 +106,7 @@ Config LoadConfig() {
     deviceButton(L"DIRT1VR_RECENTER_BUTTON", c.recenterDevice, c.recenterButton);
     deviceButton(L"DIRT1VR_VR_BUTTON", c.vrDevice, c.vrButton);
     c.levelHorizon = EnvNumber(L"DIRT1VR_LEVEL_HORIZON", 1) != 0;
+    c.noPostBlur = EnvNumber(L"DIRT1VR_NO_POST_BLUR", 0) != 0;
     c.mirror = (std::min)(EnvNumber(L"DIRT1VR_MIRROR", 1), 2u);
     c.windowPresent = EnvNumber(L"DIRT1VR_WINDOW_PRESENT", 1) != 0;
     c.panelKey = EnvNumber(L"DIRT1VR_PANEL_KEY", VK_TAB) & 0xFF;

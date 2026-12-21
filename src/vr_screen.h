@@ -30,6 +30,11 @@ bool EyeSize(UINT& width, UINT& height) noexcept;
 
 // Game thread, inside the Present hook, before the real Present.
 void OnPresent(IDirect3DDevice9* device) noexcept;
+// After OnPresent: the image VR showed this frame (the left eye's, or the menu screen's; not
+// antialiased), or null. Valid until the next OnPresent.
+IDirect3DSurface9* MirrorImage() noexcept;
+// VR is set up and not ended (its images come, or will).
+bool Live() noexcept;
 
 // One eye of the frame being rendered.
 struct Eye {

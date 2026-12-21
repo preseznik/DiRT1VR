@@ -80,6 +80,8 @@ struct State {
     XrPosef screenAnchor{{0, 0, 0, 1}, {0, 0, 0}};
     bool screenPlaced{};
     bool headTracked{};
+    IDirect3DSurface9* mirror{};       // this frame's finished image for the monitor (window_present.cpp)
+    unsigned stereoRun{}, flatRun{};    // frames in a row drawn per eye / on the menu screen
     bool cylinder{};    // XR_KHR_composition_layer_cylinder: the curved menu screen
     bool curvedTold{};
     bool following{};   // the menu screen is turning after the head (DIRT1VR_SCREEN_FOLLOW)
@@ -598,17 +600,12 @@ bool CopyScreen(IDirect3DDevice9* device) {
     return CopyPlanes(planes, 1);
 }
 
+// The eyes get the game's finished back buffer (stereo.cpp), so they need no depth buffer of their
+// own (two eye-sized ones were made and never used).
 bool EnsureEyes(IDirect3DDevice9* device) {
-    if(s.eyes[0].width == s.eyeWidth && s.eyes[1].width == s.eyeWidth && s.eyes[0].depth) return true;
-    D3DFORMAT depthFormat = D3DFMT_D24S8;
-    ComPtr<IDirect3DSurface9> gameDepth;
-    if(SUCCEEDED(device->GetDepthStencilSurface(&gameDepth)) && gameDepth) {
-        D3DSURFACE_DESC desc{};
-        gameDepth->GetDesc(&desc);
-        depthFormat = desc.Format;
-    }
+    if(s.eyes[0].width == s.eyeWidth && s.eyes[1].width == s.eyeWidth && s.eyes[0].texture && s.eyes[1].texture) return true;
     for(Plane& eye : s.eyes)
-        if(!CreatePlane(device, eye, s.eyeWidth, s.eyeHeight, depthFormat)) {
+        if(!CreatePlane(device, eye, s.eyeWidth, s.eyeHeight, D3DFMT_UNKNOWN)) {
             Fail("could not create the eye planes");
             return false;
         }
@@ -1141,6 +1138,14 @@ void EndFrame(IDirect3DDevice9* device) {
                 layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hudQuad);
             }
             if(!s.stereoFrames++) Log("VR: first stereo frame submitted%s", hud ? " with the HUD layer" : "");
+            // Video memory: the menu screen's images (eye-sized) are let go a few seconds into the
+            // race and made again when the menus come back.
+            s.mirror = s.eyes[0].surface.Get();
+            s.flatRun = 0;
+            if(++s.stereoRun == 300 && s.screen.swapchain) {
+                ReleasePlane(s.screen);
+                Log("VR: menu screen images released while in the race (video memory)");
+            }
             if(photo::TakeVrShot() || s.shotRequested || (GetConfig().shotAfter && s.stereoFrames == GetConfig().shotAfter)) {
                 s.shotRequested = false;
                 screenshot::Take(s.d3d11.Get(), s.context.Get(), s.eyes[0].shared11.Get(), s.eyes[1].shared11.Get());
@@ -1171,6 +1176,13 @@ void EndFrame(IDirect3DDevice9* device) {
             quad.size = {width, width / (s.displayAspect > 0 ? s.displayAspect : float(s.screen.width) / float(s.screen.height))};
             layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
             if(!s.copied++) Log("VR: first screen frame submitted");
+        }
+        s.mirror = s.screen.surface.Get();
+        // Likewise the eye and HUD images in the menus (the next track loads there).
+        s.stereoRun = 0;
+        if(++s.flatRun == 600 && (s.eyes[0].swapchain || s.hud.swapchain)) {
+            for(Plane* plane : {&s.eyes[0], &s.eyes[1], &s.hud}) ReleasePlane(*plane);
+            Log("VR: eye and HUD images released while in the menus (video memory)");
         }
     }
     if(layerCount && PhotoLayer(photoQuad)) layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&photoQuad);
@@ -1313,7 +1325,16 @@ bool Prepare(IUnknown** d3d12Device, IUnknown** d3d12Queue) noexcept {
     return true;
 }
 
+IDirect3DSurface9* MirrorImage() noexcept {
+    return s.mirror;
+}
+
+bool Live() noexcept {
+    return s.prepared && !s.failed && !s.exiting;
+}
+
 void OnPresent(IDirect3DDevice9* device) noexcept {
+    s.mirror = nullptr;
     if(!s.prepared || s.failed) return;
     if(s.exiting) {
         // The runtime ended the session (or Stop VR did): let the headset go once; DiRT goes on flat.

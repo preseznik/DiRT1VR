@@ -1,5 +1,6 @@
 #include "window_present.h"
 #include "common.h"
+#include "vr_screen.h"
 #include <d3d9on12.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -29,7 +30,8 @@ struct Output {
         UINT64 done{};
     } buffers[2];
     UINT64 serial{};
-    UINT width{}, height{};
+    UINT width{}, height{};             // the back buffer's
+    UINT outWidth{}, outHeight{};       // the window's image: at most kMaxSide on its longer side
     bool failed{};
 
     struct Error {
@@ -40,10 +42,19 @@ struct Output {
         if(FAILED(hr)) throw Error{hr, step};
     }
 
+    // The monitor's copy need not be eye-sized (2334x2466 at 150% on a Quest): at most 1280 pixels
+    // on its longer side, which spares about 50 MB of video memory there.
+    static constexpr UINT kMaxSide = 1280;
+
+    // Smaller only with VR's finished images to take it from: an antialiased back buffer cannot be
+    // shrunk in one step.
     void Start(IDirect3DDevice9* device, const D3DSURFACE_DESC& d) {
+        const UINT longer = vr::MirrorImage() || d.MultiSampleType == D3DMULTISAMPLE_NONE ? (std::max)(d.Width, d.Height) : 0;
+        outWidth = longer > kMaxSide ? (std::max)(1u, UINT(UINT64(d.Width) * kMaxSide / longer)) : d.Width;
+        outHeight = longer > kMaxSide ? (std::max)(1u, UINT(UINT64(d.Height) * kMaxSide / longer)) : d.Height;
         Check(device->QueryInterface(IID_PPV_ARGS(&interop)), "D3D9On12");
         Check(interop->GetD3D12Device(IID_PPV_ARGS(&gpu)), "D3D12");
-        Check(device->CreateTexture(d.Width, d.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &image, nullptr),
+        Check(device->CreateTexture(outWidth, outHeight, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &image, nullptr),
               "resolve texture");
         Check(image->GetSurfaceLevel(0, &surface), "resolve surface");
         D3D12_COMMAND_QUEUE_DESC queueDesc{};
@@ -53,8 +64,8 @@ struct Output {
         Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "factory");
         if(FAILED(factory->EnumAdapterByLuid(gpu->GetAdapterLuid(), IID_PPV_ARGS(&adapter)))) adapter.Reset();
         DXGI_SWAP_CHAIN_DESC1 desc{};
-        desc.Width = d.Width;
-        desc.Height = d.Height;
+        desc.Width = outWidth;
+        desc.Height = outHeight;
         desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.SampleDesc.Count = 1;
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -74,7 +85,7 @@ struct Output {
         Check(list->Close(), "initial close");
         width = d.Width;
         height = d.Height;
-        Log("window: the game window through DXGI, %ux%u", d.Width, d.Height);
+        Log("window: the game window through DXGI, %ux%u (the game's %ux%u)", outWidth, outHeight, d.Width, d.Height);
         LogMemory("at the start");
     }
 
@@ -100,7 +111,12 @@ struct Output {
         Check(back->GetDesc(&d), "back buffer");
         if(!swap) Start(device, d);
         if(d.Width != width || d.Height != height) Check(E_UNEXPECTED, "back buffer size changed");
-        Check(device->StretchRect(back.Get(), nullptr, surface.Get(), nullptr, D3DTEXF_NONE), "resolve");
+        IDirect3DSurface9* from = vr::MirrorImage();
+        if(!from && (outWidth == width || d.MultiSampleType == D3DMULTISAMPLE_NONE)) from = back.Get();
+        D3DSURFACE_DESC sd{};
+        if(from && SUCCEEDED(from->GetDesc(&sd))) // otherwise the window keeps the last image
+            Check(device->StretchRect(from, nullptr, surface.Get(), nullptr, sd.Width == outWidth && sd.Height == outHeight ? D3DTEXF_NONE : D3DTEXF_LINEAR),
+                  "resolve");
         auto& next = buffers[swap->GetCurrentBackBufferIndex()];
         if(fence->GetCompletedValue() < next.done) Check(fence->SetEventOnCompletion(next.done, nullptr), "reuse buffer");
         Check(next.commands->Reset(), "reset allocator");
@@ -145,6 +161,16 @@ void OnReset() noexcept {
 bool Present(IDirect3DDevice9* device) noexcept {
     // VR, and monitor sessions on D3D9On12 (DLSS 5): the game's own windowed Present stays black there.
     if(output.failed || !gameWindow || !GetConfig().on12 || !GetConfig().windowPresent) return false;
+    // In VR the window waits for VR's first image (so it can be made smaller); without one later
+    // (VR stopped), an antialiased back buffer needs the window's image at its own size again.
+    if(!output.swap && vr::Live() && !vr::MirrorImage()) return false;
+    if(output.swap && output.outWidth != output.width && !vr::MirrorImage()) {
+        ComPtr<IDirect3DSurface9> back;
+        D3DSURFACE_DESC d{};
+        if(SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) && SUCCEEDED(back->GetDesc(&d)) &&
+           d.MultiSampleType != D3DMULTISAMPLE_NONE && !vr::Live())
+            OnReset();
+    }
     try {
         output.Draw(device);
         return true;

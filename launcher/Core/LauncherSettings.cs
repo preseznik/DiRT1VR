@@ -43,6 +43,7 @@ internal sealed class LauncherSettings
     public bool SteadyCockpit { get; set; } = true;
     public bool HideDriver { get; set; }   // VR: the player's driver is not drawn
     public bool HideCodriver { get; set; } // VR: the co-driver is not drawn
+    public bool SharpVr { get; set; } = true; // VR: without the game's depth of field and motion blur
     public bool FpsDisplay { get; set; }
     public bool FpsFixed { get; set; } = true; // the frame rate display stays fixed in place (else it follows your view)
     public bool HudFollow { get; set; }        // the race HUD follows your view (else fixed in the cockpit)
@@ -105,6 +106,7 @@ internal sealed class LauncherSettings
         environment["DIRT1VR_CULL_HEAD"] = DetailAllAround ? "1" : "0";
         environment["DIRT1VR_HIDE_DRIVER"] = HideDriver ? "1" : "0";
         environment["DIRT1VR_HIDE_CODRIVER"] = HideCodriver ? "1" : "0";
+        environment["DIRT1VR_NO_POST_BLUR"] = SharpVr ? "1" : "0";
         environment["DIRT1VR_START_VIEW"] = StartView == "dashboard" ? "dashboard" : "head-cam";
         environment["DIRT1VR_FOV_PERCENT"] = Number(Math.Clamp(FovPercent, 70, 100));
         environment["DIRT1VR_NEAR_CM"] = NearCm is >= 2 and <= 9 ? Number(NearCm) : "0";
@@ -233,6 +235,7 @@ internal sealed class LauncherSettings
         SteadyCockpit = from.SteadyCockpit;
         HideDriver = from.HideDriver;
         HideCodriver = from.HideCodriver;
+        SharpVr = from.SharpVr;
         FpsDisplay = from.FpsDisplay;
         FpsFixed = from.FpsFixed;
         HudFollow = from.HudFollow;

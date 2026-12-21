@@ -39,7 +39,7 @@ struct EngineRange {
 // brakeShare are the player's Engine and Braking (0-1); nowMs drives the pulses.
 struct Extra {
     double heavy, light, engine, brake;
-    bool locked;
+    bool locked, spin;
 };
 inline Extra Compute(const Car& car, double idle, double max, double engineShare, double brakeShare, unsigned long long nowMs) {
     Extra extra{};
@@ -49,8 +49,20 @@ inline Extra Compute(const Car& car, double idle, double max, double engineShare
         const double r = std::clamp((car.rpm - idle) / (max - idle), 0.0, 1.0);
         extra.engine = engineShare * (0.15 + 0.85 * r * r);
         extra.light = extra.engine;
+        // Also on the heavy motor, a little weaker: many controllers (third-party pads such as a
+        // GameSir T3s) barely turn their light motor at these speeds, and the engine went unfelt.
+        extra.heavy = 0.6 * extra.engine;
         // The limiter: an 8 Hz pulse on the heavy motor.
-        if(r > 0.97 && throttle > 0.8 && (nowMs / 62) % 2) extra.heavy = engineShare * 0.35;
+        if(r > 0.97 && throttle > 0.8 && (nowMs / 62) % 2) extra.heavy = (std::max)(extra.heavy, engineShare * 0.35 + 0.2);
+        // Wheelspin: a wheel turning over 40% (and 2 m/s) faster than the car moves, on the throttle; 15 Hz.
+        double fastest = 0;
+        for(float wheel : car.wheel) fastest = (std::max)(fastest, std::fabs(double(wheel)));
+        if(throttle > 0.5 && fastest > 3.0 && fastest > 1.4 * speed + 2.0) {
+            const double pulse = engineShare * ((nowMs / 33) % 2 ? 0.9 : 0.4);
+            extra.heavy = (std::max)(extra.heavy, pulse);
+            extra.light = (std::max)(extra.light, pulse);
+            extra.spin = true;
+        }
     }
     if(brakeShare > 0.0 && brake > 0.05 && speed > 1.0) {
         extra.brake = brakeShare * 0.6 * brake * (std::min)(1.0, speed / 20.0);
