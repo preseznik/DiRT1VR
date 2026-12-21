@@ -34,11 +34,41 @@ internal static class OpenXrRuntimes
         SteamVr => SteamLibrary.SteamLibraries().Select(root => Path.Combine(root, "steamapps", "common", "SteamVR",
                        x64 ? "steamxr_win64.json" : "steamxr_win32.json"))
                        .FirstOrDefault(File.Exists),
-        Oculus => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Oculus", "Support", "oculus-runtime",
-            x64 ? "oculus_openxr_64.json" : "oculus_openxr_32.json"),
+        Oculus => OculusManifest(x64),
         Other => string.IsNullOrWhiteSpace(OtherManifest) ? null : OtherManifest,
         _ => null,
     };
+
+    // Meta's runtime: the Meta Horizon Link app installs it under Program Files\Meta Horizon (the
+    // older Oculus app under Program Files\Oculus), on another drive too; the OpenXR runtimes
+    // registered on this PC (AvailableRuntimes, and the default) name where it is.
+    public static string? OculusManifest(bool x64 = false)
+    {
+        var file = x64 ? "oculus_openxr_64.json" : "oculus_openxr_32.json";
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var candidates = new List<string>
+        {
+            Path.Combine(programFiles, "Meta Horizon", "Support", "oculus-runtime", file),
+            Path.Combine(programFiles, "Oculus", "Support", "oculus-runtime", file),
+        };
+        candidates.AddRange(RegisteredManifests(x64));
+        if (SystemManifest(x64) is { } active) candidates.Add(active);
+        candidates.AddRange(RegisteredManifests(!x64).Select(other => Path.Combine(Path.GetDirectoryName(other) ?? "", file)));
+        var found = candidates.Where(path => string.Equals(Path.GetFileName(path), file, StringComparison.OrdinalIgnoreCase)).FirstOrDefault(File.Exists);
+        return found ?? candidates[0];
+    }
+
+    // The runtime manifests registered under SOFTWARE\Khronos\OpenXR\1\AvailableRuntimes (32- or 64-bit view).
+    private static IEnumerable<string> RegisteredManifests(bool x64)
+    {
+        try
+        {
+            using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, x64 ? RegistryView.Registry64 : RegistryView.Registry32);
+            using var key = registry.OpenSubKey(@"SOFTWARE\Khronos\OpenXR\1\AvailableRuntimes");
+            return key?.GetValueNames().Where(name => name.Length > 0).Select(name => Environment.ExpandEnvironmentVariables(name.Trim())).ToList() ?? [];
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return []; }
+    }
 
     public static string? SystemManifest(bool x64 = false)
     {
@@ -89,7 +119,7 @@ internal static class OpenXrRuntimes
             {
                 Vdxr => $"Virtual Desktop Streamer's {bits}-bit OpenXR runtime was not found. Install Virtual Desktop Streamer or choose another VR runtime.",
                 SteamVr => "SteamVR is not installed in a Steam library. Install SteamVR or choose another VR runtime.",
-                Oculus => $"The Meta Quest Link (Oculus) {bits}-bit OpenXR runtime was not found. Install the Meta Quest Link PC app or choose another VR runtime.",
+                Oculus => $"The Meta Quest Link (Oculus) {bits}-bit OpenXR runtime was not found ({manifest}). Install the Meta Horizon Link PC app or choose another VR runtime.",
                 Other => $"The OpenXR runtime manifest was not found: {manifest}",
                 _ => $"The default {bits}-bit OpenXR runtime manifest is missing at {manifest}.",
             };
@@ -123,12 +153,24 @@ internal static class OpenXrRuntimes
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
     }
 
-    public static string Describe(string choice, bool x64 = false) => choice switch
+    public static string Describe(string choice, bool x64 = false)
     {
-        Default when Environment.GetEnvironmentVariable("XR_RUNTIME_JSON") is { Length: > 0 } inherited => $"XR_RUNTIME_JSON from the launcher's environment: {inherited}",
-        Default => SystemManifest(x64) is { } system ? $"This PC's {(x64 ? 64 : 32)}-bit OpenXR runtime: {system}" : $"No {(x64 ? 64 : 32)}-bit OpenXR runtime is set as this PC's default.",
-        _ => Problem(choice, x64) ?? $"{Label(choice)}: {Manifest(choice, x64)}",
-    };
+        var text = choice switch
+        {
+            Default when Environment.GetEnvironmentVariable("XR_RUNTIME_JSON") is { Length: > 0 } inherited => $"XR_RUNTIME_JSON from the launcher's environment: {inherited}",
+            Default => SystemManifest(x64) is { } system ? $"This PC's {(x64 ? 64 : 32)}-bit OpenXR runtime: {system}" : $"No {(x64 ? 64 : 32)}-bit OpenXR runtime is set as this PC's default.",
+            _ => Problem(choice, x64) is { } problem ? problem : $"{Label(choice)}: {Manifest(choice, x64)}",
+        };
+        return !x64 && Problem(choice, x64) is null && IsMeta32(EffectiveManifest(choice, x64)) ? text + "\n" + Meta32Note : text;
+    }
+
+    // Meta's 32-bit OpenXR runtime (Meta Horizon Link 210) has closed 32-bit games while it starts the VR
+    // session, inside its own RuntimeIPCServiceClient_32.dll, before DiRT 1 VR draws anything.
+    public const string Meta32Note = "Meta's 32-bit OpenXR runtime (Meta Horizon Link) has been seen to close DiRT as VR starts. "
+        + "If that happens, choose SteamVR: it runs the headset over Quest Link or Air Link too.";
+
+    public static bool IsMeta32(string? manifest) =>
+        manifest is not null && string.Equals(Path.GetFileName(manifest), "oculus_openxr_32.json", StringComparison.OrdinalIgnoreCase);
 
     public static void Apply(ProcessStartInfo start, string choice, bool x64 = false)
     {

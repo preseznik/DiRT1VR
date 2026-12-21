@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Meta Quest Link (Oculus)** as the VR runtime is found again with the current Meta Horizon Link app, which
+  installs to Program Files\Meta Horizon (the launcher looked only in the older Oculus folder), and wherever
+  else the PC registers it.
+- Meta's 32-bit OpenXR runtime (Meta Horizon Link 210) has closed 32-bit games as the VR session starts,
+  inside its own code (RuntimeIPCServiceClient_32.dll). The launcher now says so under VR runtime when that
+  runtime is chosen or is the PC's default, and after such a crash it suggests SteamVR, which runs the
+  headset over Quest Link or Air Link too.
+
 ## 0.2.23
 
 - The menus no longer open far below eye level before the first race with Virtual Desktop: the

@@ -377,10 +377,25 @@ internal static class GameSession
         var dump = Directory.Exists(logFolder) ? Directory.GetFiles(logFolder, "DiRT-*.dmp").FirstOrDefault() : null;
         if (dump is null) return null;
         var note = $"DiRT crashed. A crash report is in {dump} (with proxy.log beside it); attach both when you report the problem.";
+        if (CrashedIn(Path.Combine(logFolder, "proxy.log"), "RuntimeIPCServiceClient_32.dll", "LibOVRRT"))
+            return "DiRT crashed inside Meta's 32-bit OpenXR runtime (Meta Horizon Link) as VR started, before DiRT 1 VR drew anything. "
+                + "Choose SteamVR as the VR runtime: it runs the headset over Quest Link or Air Link too. " + note;
         return GpuStopped(Path.Combine(logFolder, "proxy.log"))
             ? "The graphics driver stopped the GPU first (device removed), and DiRT could not go on. That is most often the graphics card running out of "
               + "its own memory: try a lower VR quality, VR resolution or antialiasing. " + note
             : note;
+    }
+
+    // The renderer's "CRASH: unhandled exception ... (module+offset)" line names the module it crashed in.
+    private static bool CrashedIn(string proxyLog, params string[] modules)
+    {
+        try
+        {
+            using var stream = new FileStream(proxyLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return new StreamReader(stream).ReadToEnd().Split('\n').Any(line => line.Contains("CRASH: unhandled exception", StringComparison.Ordinal)
+                && modules.Any(module => line.Contains("(" + module, StringComparison.OrdinalIgnoreCase)));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
     // The renderer logs "GPU stopped:" (or DXGI's 887a0005, device removed) when the driver took the GPU away.
