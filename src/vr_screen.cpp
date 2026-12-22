@@ -306,8 +306,39 @@ bool PrepareDevices() {
     wcsncpy_s(adapterName, desc.Description, _TRUNCATE);
     Log("VR adapter: %ls (LUID %08lx:%08lx), runtime minimum feature level %x", desc.Description,
         desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart, requirements.minFeatureLevel);
+#ifdef DIRT1VR_TEST_HOOKS
+    // Test only: DIRT1VR_TEST_D3D12_DEBUG=1 the D3D12 debug layer (D3D9On12 runs on this device), 2 with
+    // GPU-based validation; its errors go to the log (TestDebugMessage).
+    wchar_t debugText[8]{};
+    const int debugLevel = GetEnvironmentVariableW(L"DIRT1VR_TEST_D3D12_DEBUG", debugText, 8) ? _wtoi(debugText) : 0;
+    if(debugLevel > 0) {
+        ComPtr<ID3D12Debug1> debug;
+        if(SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) {
+            debug->EnableDebugLayer();
+            if(debugLevel > 1) debug->SetEnableGPUBasedValidation(TRUE);
+            Log("test: D3D12 debug layer on%s", debugLevel > 1 ? " with GPU-based validation" : "");
+        } else {
+            Log("test: the D3D12 debug layer is not installed (Graphics Tools)");
+        }
+    }
+#endif
     if(!CheckHr(D3D12CreateDevice(s.adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&s.d3d12)), "D3D12CreateDevice"))
         return false;
+#ifdef DIRT1VR_TEST_HOOKS
+    if(debugLevel > 0) {
+        ComPtr<ID3D12InfoQueue1> queue1;
+        DWORD cookie = 0;
+        if(SUCCEEDED(s.d3d12.As(&queue1)))
+            queue1->RegisterMessageCallback([](D3D12_MESSAGE_CATEGORY, D3D12_MESSAGE_SEVERITY severity, D3D12_MESSAGE_ID id,
+                                               LPCSTR text, void*) {
+                static LONG count = 0;
+                if(severity > D3D12_MESSAGE_SEVERITY_WARNING || InterlockedIncrement(&count) > 400) return;
+                Log("D3D12 %s #%d: %s", severity == D3D12_MESSAGE_SEVERITY_CORRUPTION ? "CORRUPTION" :
+                    severity == D3D12_MESSAGE_SEVERITY_ERROR ? "ERROR" : "WARNING", int(id), text);
+            }, D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &cookie);
+        Log("test: D3D12 messages %s", cookie ? "logged" : "not available (no ID3D12InfoQueue1)");
+    }
+#endif
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     if(!CheckHr(s.d3d12->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&s.queue)), "CreateCommandQueue") ||
