@@ -33,6 +33,8 @@ void OnPresent(IDirect3DDevice9* device) noexcept;
 // After OnPresent: the image VR showed this frame (the left eye's, or the menu screen's; not
 // antialiased), or null. Valid until the next OnPresent.
 IDirect3DSurface9* MirrorImage() noexcept;
+// The graphics card VR renders on (the runtime's adapter), empty before VR starts.
+const wchar_t* AdapterName() noexcept;
 // VR is set up and not ended (its images come, or will).
 bool Live() noexcept;
 

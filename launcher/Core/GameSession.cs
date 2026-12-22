@@ -380,10 +380,15 @@ internal static class GameSession
         if (CrashedIn(Path.Combine(logFolder, "proxy.log"), "RuntimeIPCServiceClient_32.dll", "LibOVRRT"))
             return "DiRT crashed inside Meta's 32-bit OpenXR runtime (Meta Horizon Link) as VR started, before DiRT 1 VR drew anything. "
                 + "Choose SteamVR as the VR runtime: it runs the headset over Quest Link or Air Link too. " + note;
-        return GpuStopped(Path.Combine(logFolder, "proxy.log"))
-            ? "The graphics driver stopped the GPU first (device removed), and DiRT could not go on. That is most often the graphics card running out of "
-              + "its own memory: try a lower VR quality, VR resolution or antialiasing. " + note
-            : note;
+        return GpuStopped(Path.Combine(logFolder, "proxy.log")) switch
+        {
+            "hung" => "The graphics driver reset the GPU (it stopped responding: reason \"GPU hung\", not out of memory), and DiRT could not go on. "
+                + "That happens when the card is at its limit for long, or overheats: try a lower VR resolution, antialiasing or VR quality, "
+                + "check that the card is not overclocked, and update its driver. " + note,
+            "removed" => "The graphics driver stopped the GPU first (device removed), and DiRT could not go on. That is most often the graphics card running out of "
+                + "its own memory: try a lower VR quality, VR resolution or antialiasing. " + note,
+            _ => note,
+        };
     }
 
     // The renderer's "CRASH: unhandled exception ... (module+offset)" line names the module it crashed in.
@@ -399,15 +404,17 @@ internal static class GameSession
     }
 
     // The renderer logs "GPU stopped:" (or DXGI's 887a0005, device removed) when the driver took the GPU away.
-    private static bool GpuStopped(string proxyLog)
+    // "hung" when the driver's reason was 887a0006 (DXGI_ERROR_DEVICE_HUNG), "removed" for any other, else null.
+    private static string? GpuStopped(string proxyLog)
     {
         try
         {
             using var stream = new FileStream(proxyLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var text = new StreamReader(stream).ReadToEnd();
-            return text.Contains("GPU stopped:", StringComparison.Ordinal) || text.Contains("failed (887a0005)", StringComparison.Ordinal);
+            if (!text.Contains("GPU stopped:", StringComparison.Ordinal) && !text.Contains("failed (887a0005)", StringComparison.Ordinal)) return null;
+            return text.Contains("(reason 887a0006", StringComparison.Ordinal) ? "hung" : "removed";
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     // The renderer logs "VR disabled: <why>" when OpenXR did not start; the game then ran on the

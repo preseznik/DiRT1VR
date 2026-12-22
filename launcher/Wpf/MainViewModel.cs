@@ -245,6 +245,7 @@ internal sealed class MainViewModel : ObservableObject
     public bool HideDriver { get => s.HideDriver; set => Set(s.HideDriver, value, v => s.HideDriver = v); }
     public bool HideCodriver { get => s.HideCodriver; set => Set(s.HideCodriver, value, v => s.HideCodriver = v); }
     public bool SharpVr { get => s.SharpVr; set => Set(s.SharpVr, value, v => s.SharpVr = v); }
+    public bool NoBloomVr { get => s.NoBloomVr; set => Set(s.NoBloomVr, value, v => s.NoBloomVr = v); }
     public bool SteadyCockpit { get => s.SteadyCockpit; set => Set(s.SteadyCockpit, value, v => s.SteadyCockpit = v); }
     public bool StereoOutside { get => s.StereoOutside; set => Set(s.StereoOutside, value, v => s.StereoOutside = v); }
     public bool BackgroundPlay { get => s.BackgroundPlay; set => Set(s.BackgroundPlay, value, v => s.BackgroundPlay = v); }

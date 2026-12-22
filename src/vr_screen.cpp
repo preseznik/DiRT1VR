@@ -272,6 +272,8 @@ bool PrepareXr() {
     return s.eyeWidth && s.eyeHeight;
 }
 
+wchar_t adapterName[128]{};
+
 bool PrepareDevices() {
     PFN_xrGetD3D11GraphicsRequirementsKHR requirementsFn{};
     if(!Check(xrGetInstanceProcAddr(s.instance, "xrGetD3D11GraphicsRequirementsKHR",
@@ -289,6 +291,7 @@ bool PrepareDevices() {
     }
     DXGI_ADAPTER_DESC1 desc{};
     s.adapter->GetDesc1(&desc);
+    wcsncpy_s(adapterName, desc.Description, _TRUNCATE);
     Log("VR adapter: %ls (LUID %08lx:%08lx), runtime minimum feature level %x", desc.Description,
         desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart, requirements.minFeatureLevel);
     if(!CheckHr(D3D12CreateDevice(s.adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&s.d3d12)), "D3D12CreateDevice"))
@@ -1323,6 +1326,10 @@ bool Prepare(IUnknown** d3d12Device, IUnknown** d3d12Queue) noexcept {
     s.queue.CopyTo(reinterpret_cast<ID3D12CommandQueue**>(d3d12Queue));
     LogFlush();
     return true;
+}
+
+const wchar_t* AdapterName() noexcept {
+    return adapterName;
 }
 
 IDirect3DSurface9* MirrorImage() noexcept {

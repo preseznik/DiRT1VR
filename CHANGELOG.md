@@ -9,6 +9,14 @@
   inside its own code (RuntimeIPCServiceClient_32.dll). The launcher now says so under VR runtime when that
   runtime is chosen or is the PC's default, and after such a crash it suggests SteamVR, which runs the
   headset over Quest Link or Air Link too.
+- **No bloom (glow around bright areas) in VR** (VR → VR view, off by default): DiRT lets the sky, the
+  windscreen and lights glow over what is next to them, which in a headset can look hazy. The game on the
+  monitor keeps its own effects.
+- When the graphics driver reset the GPU because it stopped responding ("GPU hung"), the launcher now says so
+  instead of pointing at video memory, with what to try (a lower VR resolution, antialiasing or quality, no
+  overclock, an updated driver).
+- The performance summary names the graphics card VR rendered on, not the main display's (on a laptop that
+  was the built-in graphics).
 
 ## 0.2.23
 

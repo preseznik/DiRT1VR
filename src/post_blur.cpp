@@ -8,11 +8,13 @@
 // field: the front end's car before a race, camera transitions) and blur with movement (motion blur;
 // the VR quality presets already turn its setting off). In a headset both only make the image look
 // soft, so in VR DiRT reads a copy with every depth-of-field blurAmount and motion blurLength at 0.
+// DIRT1VR_NO_BLOOM (VR → VR view, off by default): the same copy also has every FinalMix bloomAmount
+// at 0, so bright areas (the sky, the windscreen) no longer glow over what is next to them.
 // The game folder is not changed; on the monitor the game's own file is used.
 namespace dirt1vr::post_blur {
 namespace {
 
-int changed = 0;
+int changed = 0, blurChanged = 0;
 
 // Sets <Param name="<param>">value</Param> to 0 inside every <ParameterGroup name="<group>">.
 void Zero(std::string& text, const char* group, const char* param) {
@@ -33,21 +35,28 @@ void Zero(std::string& text, const char* group, const char* param) {
 bool Change(std::string& text) {
     changed = 0;
     if(text.find("<PostProcessEffects>") == std::string::npos) return false;
-    Zero(text, "Dof", "blurAmount");
-    Zero(text, "MotionBlur", "blurLength");
+    const Config& config = GetConfig();
+    if(config.noPostBlur) {
+        Zero(text, "Dof", "blurAmount");
+        Zero(text, "MotionBlur", "blurLength");
+    }
+    blurChanged = changed;
+    if(config.noBloom) Zero(text, "FinalMix", "bloomAmount");
     return changed > 0;
 }
 
 } // namespace
 
 void Install() noexcept {
-    if(!GetConfig().vr || !GetConfig().noPostBlur) return;
+    const Config& config = GetConfig();
+    if(!config.vr || (!config.noPostBlur && !config.noBloom)) return;
     const std::wstring copy = files::WriteChanged(L"postprocess\\effects.xml", "post", &Change);
     if(copy.empty() || !files::Serve(L"postprocess\\effects.xml", copy, nullptr)) {
-        Log("post effects: the game's own depth of field and motion blur (no changed postprocess\\effects.xml)");
+        Log("post effects: the game's own (no changed postprocess\\effects.xml)");
         return;
     }
-    Log("post effects: depth of field and motion blur off in VR (%d effect settings)", changed);
+    if(config.noPostBlur) Log("post effects: depth of field and motion blur off in VR (%d effect settings)", blurChanged);
+    if(config.noBloom) Log("post effects: bloom (the glow around bright areas) off in VR (%d effects)", changed - blurChanged);
 }
 
 } // namespace dirt1vr::post_blur

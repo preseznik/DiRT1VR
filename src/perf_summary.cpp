@@ -1,5 +1,6 @@
 #include "common.h"
 #include "perf_display.h"
+#include "vr_screen.h"
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -51,6 +52,11 @@ void Write() {
     DISPLAY_DEVICEW adapter{};
     adapter.cb = sizeof adapter;
     char adapterName[128]{};
+    // The card VR rendered on; the primary display's only without it (on a laptop that is often
+    // the built-in graphics, not the card that drew the game).
+    if(*vr::AdapterName())
+        WideCharToMultiByte(CP_UTF8, 0, vr::AdapterName(), -1, adapterName, sizeof adapterName - 1, nullptr, nullptr);
+    else
     for(DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &adapter, 0); ++i)
         if(adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) {
             WideCharToMultiByte(CP_UTF8, 0, adapter.DeviceString, -1, adapterName, sizeof adapterName - 1, nullptr, nullptr);

@@ -58,6 +58,7 @@ struct Config {
     wchar_t vrDevice[64]{};       // DIRT1VR_VR_BUTTON="<device name>|<button 1..32>": switches the race between 3D and flat, as the VR key
     unsigned vrButton{};
     bool levelHorizon{true};
+    bool noBloom{};           // DIRT1VR_NO_BLOOM=1: VR without the game's bloom (post_blur.cpp)
     bool noPostBlur{};        // DIRT1VR_NO_POST_BLUR=1: VR without the game's depth of field and motion blur (post_blur.cpp)
     unsigned mirror{1};
     bool windowPresent{true}; // DIRT1VR_WINDOW_PRESENT=0: the game's own Present to its window (black on D3D9On12)       // DIRT1VR_MIRROR: the game window in 3D shows 0 the last eye drawn (right), 1 the left eye, 2 both  // DIRT1VR_LEVEL_HORIZON=0: recentring also takes the head's pitch and roll
