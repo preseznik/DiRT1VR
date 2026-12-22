@@ -214,6 +214,9 @@ void EyePose(const XrPosef& relative, float (&m)[16]) {
 }
 
 // ---- setup ----
+bool metaRuntime = false; // the OpenXR runtime is Meta's (runtime name "Oculus")
+bool PrepareViews();
+
 bool PrepareXr() {
     const char* extensions[2] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t extensionCount = 1, available = 0;
@@ -239,14 +242,23 @@ bool PrepareXr() {
     create.enabledExtensionNames = extensions;
     if(!Check(xrCreateInstance(&create, &s.instance), "create instance")) return false;
     XrInstanceProperties properties{XR_TYPE_INSTANCE_PROPERTIES};
-    if(XR_SUCCEEDED(xrGetInstanceProperties(s.instance, &properties)))
+    if(XR_SUCCEEDED(xrGetInstanceProperties(s.instance, &properties))) {
+        metaRuntime = _strnicmp(properties.runtimeName, "Oculus", 6) == 0;
         Log("XR runtime %s %u.%u.%u", properties.runtimeName, unsigned(XR_VERSION_MAJOR(properties.runtimeVersion)),
             unsigned(XR_VERSION_MINOR(properties.runtimeVersion)), unsigned(XR_VERSION_PATCH(properties.runtimeVersion)));
+    }
     XrSystemGetInfo get{XR_TYPE_SYSTEM_GET_INFO};
     get.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
     const XrResult system = xrGetSystem(s.instance, &get, &s.system);
     if(system == XR_ERROR_FORM_FACTOR_UNAVAILABLE) { Log("XR: no headset connected to the runtime"); return false; }
     if(!Check(system, "get system")) return false;
+    return metaRuntime || PrepareViews();
+}
+
+// The eye size. With Meta's runtime (Meta Horizon Link) it is asked for once the session exists: its
+// 32-bit runtime (Link 210) crashed in xrCreateSession for 32-bit games that asked before, and games
+// that ask after are not known to crash. Other runtimes keep the order they were tested with.
+bool PrepareViews() {
     XrViewConfigurationView configs[2]{{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
     uint32_t count = 0;
     if(!Check(xrEnumerateViewConfigurationViews(s.instance, s.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &count, configs),
@@ -380,6 +392,7 @@ bool PrepareSession() {
     XrSessionCreateInfo create{XR_TYPE_SESSION_CREATE_INFO};
     create.next = &binding;
     create.systemId = s.system;
+    if(metaRuntime) Log("XR: Meta's runtime: the session is created before the eye size is asked for");
     if(!Check(xrCreateSession(s.instance, &create, &s.session), "create session")) return false;
     XrReferenceSpaceCreateInfo reference{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     reference.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
@@ -1306,7 +1319,7 @@ bool Prepare(IUnknown** d3d12Device, IUnknown** d3d12Queue) noexcept {
         s.queue.CopyTo(reinterpret_cast<ID3D12CommandQueue**>(d3d12Queue));
         return true;
     }
-    if(!PrepareXr() || !PrepareDevices() || !CompileBlit() || !PrepareSession()) {
+    if(!PrepareXr() || !PrepareDevices() || !CompileBlit() || !PrepareSession() || (metaRuntime && !PrepareViews())) {
         Fail("OpenXR or device setup failed");
         return false;
     }

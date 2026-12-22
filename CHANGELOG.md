@@ -9,6 +9,9 @@
   inside its own code (RuntimeIPCServiceClient_32.dll). The launcher now says so under VR runtime when that
   runtime is chosen or is the PC's default, and after such a crash it suggests SteamVR, which runs the
   headset over Quest Link or Air Link too.
+- With Meta's runtime, VR now starts its session before asking for the eye size, the order other 32-bit VR
+  games use. It may avoid that crash; it could not be tried on Meta Horizon Link 210 yet. Other runtimes are
+  unchanged.
 - **No bloom (glow around bright areas) in VR** (VR → VR view, off by default): DiRT lets the sky, the
   windscreen and lights glow over what is next to them, which in a headset can look hazy. The game on the
   monitor keeps its own effects.
